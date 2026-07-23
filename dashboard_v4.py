@@ -396,10 +396,12 @@ body.calm .pill.ready .d,body.calm .chiplet.live,body.calm .skel::after{animatio
   .rv{opacity:1!important;transform:none!important}
 }
 
-/* ---- footer badge ---- */
-.cbadge{position:fixed;right:16px;bottom:14px;z-index:5;font:700 11px var(--font);color:var(--faint);
+/* ---- footer badge (with resident cat) ---- */
+.cbadge{position:fixed;right:158px;bottom:14px;z-index:5;font:700 11px var(--font);color:var(--faint);
   background:rgba(249,250,240,.8);border:1px solid var(--line);border-radius:999px;padding:5px 12px;
-  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  display:flex;align-items:center;gap:8px}
+.cbadge svg{width:32px;height:15px;flex:none}
 @media(max-width:640px){
   .bar{margin:8px 10px 0;flex-wrap:wrap;border-radius:20px}
   .pills{margin-left:0;flex:1;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch}
@@ -450,6 +452,132 @@ LEAF_SVG_L = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
               '<path d="M5 19C5 9 11 4 20 4c0 9-5 15-15 15z"/><path d="M5 19c3-5 7-9 11-11"/></svg>')
 
 
+# ---------------------------------------------------------------------------
+#  AMBIENT SCENERY — the lofi room, everywhere.
+#  String lights along the top, a hanging plant, a monstera in the corner,
+#  a wooden shelf under every page title (books, radio, plant, glowing lamp,
+#  napping cat).  All pure inline SVG, all stilled by calm mode / reduced
+#  motion, all pointer-events:none so the data stays fully usable.
+# ---------------------------------------------------------------------------
+_BULB_PTS = [(60, 24), (180, 36), (300, 27), (420, 22), (540, 28), (660, 26),
+             (780, 24), (900, 27), (1020, 22), (1140, 24), (1260, 28), (1380, 24)]
+
+STRING_LIGHTS_SVG = (
+    '<svg viewBox="0 0 1440 70" preserveAspectRatio="xMidYMin slice" aria-hidden="true">'
+    '<path d="M-10,16 Q180,44 360,22 T720,26 T1080,18 T1450,26" fill="none" '
+    'stroke="#7c5a34" stroke-width="2" opacity=".5"/>'
+    + "".join(
+        f'<g class="twk" style="animation-delay:{-((i * 0.7) % 4.2):.1f}s">'
+        f'<line x1="{x}" y1="{y}" x2="{x}" y2="{y + 7}" stroke="#7c5a34" stroke-width="1.6" opacity=".5"/>'
+        f'<circle cx="{x}" cy="{y + 12}" r="9" fill="#e2ab63" opacity=".16"/>'
+        f'<circle cx="{x}" cy="{y + 12}" r="4.4" fill="#e8b56b"/></g>'
+        for i, (x, y) in enumerate(_BULB_PTS))
+    + '</svg>')
+
+HANG_PLANT_SVG = (
+    '<svg viewBox="0 0 110 190" aria-hidden="true">'
+    '<line x1="55" y1="0" x2="55" y2="44" stroke="#8a6a42" stroke-width="2"/>'
+    '<path d="M34,44 h42 l-7,28 h-28 z" fill="#b98a4e"/>'
+    '<path d="M36,49 h38" stroke="#a3763f" stroke-width="3"/>'
+    '<path d="M40,46 C18,66 10,108 20,148" stroke="#54724e" stroke-width="2.5" fill="none"/>'
+    '<ellipse cx="20" cy="86" rx="9" ry="5" fill="#5f7d55" transform="rotate(-38 20 86)"/>'
+    '<ellipse cx="15" cy="118" rx="9" ry="5" fill="#54724e" transform="rotate(-18 15 118)"/>'
+    '<ellipse cx="21" cy="148" rx="10" ry="5.5" fill="#5f7d55" transform="rotate(6 21 148)"/>'
+    '<path d="M55,46 C56,84 48,126 54,168" stroke="#5f7d55" stroke-width="2.5" fill="none"/>'
+    '<ellipse cx="51" cy="92" rx="10" ry="5.5" fill="#7e9871" transform="rotate(-10 51 92)"/>'
+    '<ellipse cx="50" cy="130" rx="10" ry="5.5" fill="#5f7d55" transform="rotate(8 50 130)"/>'
+    '<ellipse cx="54" cy="166" rx="11" ry="6" fill="#7e9871" transform="rotate(-4 54 166)"/>'
+    '<path d="M70,46 C90,70 98,110 90,152" stroke="#54724e" stroke-width="2.5" fill="none"/>'
+    '<ellipse cx="90" cy="88" rx="9" ry="5" fill="#5f7d55" transform="rotate(36 90 88)"/>'
+    '<ellipse cx="95" cy="122" rx="9" ry="5" fill="#7e9871" transform="rotate(16 95 122)"/>'
+    '<ellipse cx="90" cy="152" rx="10" ry="5.5" fill="#54724e" transform="rotate(-8 90 152)"/>'
+    '</svg>')
+
+MONSTERA_SVG = (
+    '<svg viewBox="0 0 200 230" aria-hidden="true">'
+    '<path d="M96,230 C92,170 80,140 44,122" stroke="#4c663f" stroke-width="5" fill="none"/>'
+    '<path d="M44,122 C6,120 -6,80 12,52 C40,58 62,86 58,120 C54,130 50,126 44,122 Z" fill="#5c7a52"/>'
+    '<path d="M100,230 C102,160 108,120 140,96" stroke="#4c663f" stroke-width="5" fill="none"/>'
+    '<path d="M140,96 C136,54 162,26 196,30 C202,66 180,100 146,104 C140,102 138,100 140,96 Z" fill="#6d8f5e"/>'
+    '<path d="M92,230 C94,180 96,150 92,128" stroke="#4c663f" stroke-width="5" fill="none"/>'
+    '<path d="M92,128 C64,110 62,66 88,44 C116,62 122,106 100,130 C96,132 94,130 92,128 Z" fill="#7e9871"/>'
+    '<path d="M88,60 L96,120 M74,80 L92,116 M104,72 L96,118" stroke="#5c7a52" stroke-width="2" opacity=".7"/>'
+    '</svg>')
+
+CAT_MINI_SVG = (
+    '<svg viewBox="0 0 64 30" aria-hidden="true"><g class="catB">'
+    '<path d="M8,24 q-8,-2 -6,-10 q1,-5 7,-6" stroke="#e9dfc8" stroke-width="4.5" fill="none" stroke-linecap="round"/>'
+    '<ellipse cx="34" cy="19" rx="24" ry="10" fill="#efe6d0"/>'
+    '<ellipse cx="42" cy="15" rx="9" ry="6" fill="#e2d3b0"/>'
+    '<circle cx="16" cy="14" r="8" fill="#efe6d0"/>'
+    '<path d="M10,8 l2.4,-5 l3.6,3.4 z" fill="#efe6d0"/><path d="M18,6 l3.4,-4 l2.6,4.4 z" fill="#efe6d0"/>'
+    '<path d="M12.5,14 q2,1.8 4,0 M18.5,14 q2,1.8 4,0" stroke="#8a7a5c" stroke-width="1.3" fill="none" stroke-linecap="round"/>'
+    '</g></svg>')
+
+SHELF_CLUSTER_SVG = (
+    '<svg viewBox="0 0 250 84" preserveAspectRatio="xMaxYMax meet" aria-hidden="true">'
+    '<rect x="2" y="46" width="13" height="38" rx="2" fill="#54724e"/>'
+    '<rect x="17" y="38" width="12" height="46" rx="2" fill="#c08240"/>'
+    '<rect x="31" y="50" width="11" height="34" rx="2" fill="#7e9871"/>'
+    '<g transform="rotate(-14 52 84)"><rect x="46" y="42" width="12" height="42" rx="2" fill="#8a6a42"/></g>'
+    '<path d="M74,84 l5,-20 h24 l5,20 z" fill="#b98a4e"/>'
+    '<path d="M86,64 C80,50 70,44 62,46 M91,64 C91,46 96,38 104,34 M96,64 C104,52 114,48 122,50" '
+    'stroke="#54724e" stroke-width="2.5" fill="none"/>'
+    '<ellipse cx="62" cy="45" rx="7" ry="4.5" fill="#5f7d55" transform="rotate(-30 62 45)"/>'
+    '<ellipse cx="104" cy="33" rx="7.5" ry="4.5" fill="#7e9871" transform="rotate(-64 104 33)"/>'
+    '<ellipse cx="122" cy="49" rx="7" ry="4.5" fill="#5f7d55" transform="rotate(22 122 49)"/>'
+    '<rect x="136" y="56" width="52" height="28" rx="7" fill="#7c5a34"/>'
+    '<circle cx="150" cy="70" r="7" fill="#e8dcc0"/>'
+    '<rect x="162" y="63" width="20" height="4" rx="2" fill="#e8dcc0" opacity=".7"/>'
+    '<rect x="162" y="71" width="20" height="4" rx="2" fill="#e8dcc0" opacity=".45"/>'
+    '<line x1="182" y1="56" x2="192" y2="40" stroke="#5a4526" stroke-width="2"/>'
+    '<ellipse class="glowM" cx="226" cy="62" rx="34" ry="26" fill="#f6d9a0" opacity=".45"/>'
+    '<ellipse cx="228" cy="82" rx="15" ry="4" fill="#5a4526"/>'
+    '<path d="M228,80 V56 Q228,44 216,42" stroke="#5a4526" stroke-width="4" fill="none" stroke-linecap="round"/>'
+    '<g transform="rotate(-22 216 42)"><path d="M202,34 h28 l-6,18 h-16 z" fill="#c08240"/>'
+    '<ellipse cx="216" cy="53" rx="7" ry="3" fill="#f6d9a0"/></g>'
+    '</svg>')
+
+AMBIENT_CSS = r"""<style>
+.deco{position:fixed;pointer-events:none;z-index:1}
+.deco svg{width:100%;height:100%;display:block}
+.deco-lights{top:0;left:0;right:0;height:70px}
+.deco-hang{top:64px;right:14px;width:96px;height:170px;transform-origin:50% 0;
+  animation:swingD 7.5s ease-in-out infinite alternate}
+.deco-plant{left:-14px;bottom:-10px;width:190px;height:220px;transform-origin:20% 100%;
+  animation:swayD 9s ease-in-out infinite alternate}
+@keyframes swingD{from{transform:rotate(-2.6deg)}to{transform:rotate(2.6deg)}}
+@keyframes swayD{from{transform:rotate(-1.5deg)}to{transform:rotate(1.4deg)}}
+.twk{animation:twinkD 4.2s ease-in-out infinite}
+@keyframes twinkD{0%,100%{opacity:.55}50%{opacity:1}}
+.glowM{animation:glowP 4.5s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+@keyframes glowP{from{opacity:.4}to{opacity:.85}}
+.catB{animation:breath 3.4s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center bottom}
+@keyframes breath{from{transform:scaleY(1)}to{transform:scaleY(1.05)}}
+.shelfline{position:relative;height:12px;margin:22px 0 30px;border-radius:7px;z-index:2;
+  background:linear-gradient(180deg,#9a744a,#7c5a34);box-shadow:0 3px 0 rgba(72,60,30,.16)}
+.shelfline .cluster{position:absolute;left:50%;bottom:100%;width:250px;height:84px;display:block}
+.shelfline .catnap{position:absolute;left:calc(50% - 110px);bottom:100%;width:64px;height:30px;display:block}
+.shelfline svg{width:100%;height:100%;display:block}
+@media(max-width:900px){.shelfline .cluster{display:none}.shelfline .catnap{left:auto;right:26px}}
+@media(max-width:900px){.deco-hang{display:none}.deco-plant{width:130px;height:150px;opacity:.8}}
+body.calm .deco-hang,body.calm .deco-plant,body.calm .twk,body.calm .glowM,body.calm .catB{animation:none}
+</style>"""
+
+AMBIENT_HTML = (
+    f'<div class="deco deco-lights">{STRING_LIGHTS_SVG}</div>'
+    f'<div class="deco deco-hang">{HANG_PLANT_SVG}</div>'
+    f'<div class="deco deco-plant">{MONSTERA_SVG}</div>'
+)
+
+SHELF_HTML = (
+    '<div class="shelfline" aria-hidden="true">'
+    f'<span class="catnap">{CAT_MINI_SVG}</span>'
+    f'<span class="cluster">{SHELF_CLUSTER_SVG}</span>'
+    '</div>'
+)
+
+
 def _recolor(script: str) -> str:
     """Reuse the live upload/progress scripts verbatim, swapping the old neon
     inline colors for the Lofi Desk greens/ambers. Behavior is untouched."""
@@ -497,10 +625,10 @@ def render_page_l(active: str, eyebrow: str, title: str, sub: str, body: str,
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>Piano Shorts — {html.escape(title)}</title>'
-        + FONT_HEAD_L + STYLE_L + STYLE_L2 + head_extra
-        + '</head><body class="tab">' + _topbar_l(active)
-        + '<main class="page">' + topline + body + '</main>'
-        + '<div class="cbadge">Piano Shorts · Lofi Piano Desk</div>'
+        + FONT_HEAD_L + STYLE_L + STYLE_L2 + AMBIENT_CSS + head_extra
+        + '</head><body class="tab">' + AMBIENT_HTML + _topbar_l(active)
+        + '<main class="page">' + topline + SHELF_HTML + body + '</main>'
+        + f'<div class="cbadge">{CAT_MINI_SVG}Piano Shorts · Lofi Piano Desk</div>'
         + busy + SHELL_SCRIPT_L + _recolor(d.LIVE_SCRIPT) + '</body></html>'
     )
 
@@ -635,20 +763,65 @@ h1.hero-title .warm{color:var(--amber)}
 .btn-ghost{background:transparent;color:var(--fern);border:1px solid var(--line2)}
 .btn-ghost:hover{background:rgba(126,152,113,.12)}
 
-/* ---- the felt keybed ---- */
-.keyboard-shell{margin-top:52px;opacity:0;animation:fade 1.1s ease .9s forwards}
+/* ---- THE ROOM: an illustrated lofi study corner, playable piano at the desk ---- */
+.room-wrap{margin-top:52px;opacity:0;animation:fade 1.1s ease .9s forwards}
 .keyboard-label{display:flex;justify-content:space-between;align-items:center;color:var(--faint);
   font-size:12px;font-weight:700;letter-spacing:.04em;margin-bottom:10px}
 .keyboard-label #notename{font-family:var(--disp);color:var(--amber);font-weight:700}
-.keyboard{position:relative;height:clamp(110px,15vw,150px);border-radius:0 0 18px 18px;overflow:hidden;
-  border:1px solid var(--line2);border-top:7px solid var(--wood);
-  background:#efe9d6;box-shadow:var(--shadow)}
+.room{position:relative;border-radius:28px;overflow:hidden;border:1px solid var(--line2);
+  box-shadow:var(--shadow);background:#dce3c4;aspect-ratio:1200/470;min-height:300px}
+.room svg.scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* rain through the window (pattern tiles: 120 / 150 tall → seamless loops) */
+.rainA{animation:rainF1 1.05s linear infinite}
+.rainB{animation:rainF2 1.7s linear infinite}
+@keyframes rainF1{to{transform:translateY(240px)}}
+@keyframes rainF2{to{transform:translateY(300px)}}
+.curt{transform-box:fill-box;transform-origin:top center;animation:curtS 8s ease-in-out infinite alternate}
+@keyframes curtS{from{transform:skewX(-1.2deg)}to{transform:skewX(1.4deg)}}
+.vineS{transform-box:fill-box;transform-origin:top center;animation:swayD 7s ease-in-out infinite alternate}
+.steamA,.steamB{transform-box:fill-box;animation:steamUp 3.6s ease-in-out infinite}
+.steamB{animation-delay:1.7s}
+@keyframes steamUp{0%{opacity:0;transform:translateY(8px)}30%{opacity:.55}100%{opacity:0;transform:translateY(-22px)}}
+.pend{transform-box:fill-box;transform-origin:50% 100%;animation:tickP 1.15s ease-in-out infinite alternate}
+@keyframes tickP{from{transform:rotate(-17deg)}to{transform:rotate(17deg)}}
+.lampGlow{animation:glowP2 5s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+@keyframes glowP2{from{opacity:.55}to{opacity:1}}
+.tailF{transform-box:fill-box;transform-origin:right center;animation:tailW 7s ease-in-out infinite}
+@keyframes tailW{0%,70%,100%{transform:rotate(0)}80%{transform:rotate(9deg)}90%{transform:rotate(-4deg)}}
+.zzt{opacity:0;animation:zzz 4.5s ease-in-out infinite;font-family:var(--disp);font-weight:800}
+.zzt.z2{animation-delay:.6s}.zzt.z3{animation-delay:1.2s}
+@keyframes zzz{0%,60%,100%{opacity:0;transform:translateY(4px)}20%,40%{opacity:.8;transform:translateY(-4px)}}
+/* the upright piano (HTML overlay = the playable keybed, hammers, felt strip) */
+.piano{position:absolute;left:23%;width:54%;bottom:0;z-index:5;
+  filter:drop-shadow(0 -10px 24px rgba(60,45,25,.28))}
+.piano::before,.piano::after{content:"";position:absolute;top:0;bottom:0;width:13px;
+  background:linear-gradient(180deg,#8d6038,#5f3f20);z-index:6}
+.piano::before{left:-13px;border-radius:8px 0 0 0}
+.piano::after{right:-13px;border-radius:0 8px 0 0}
+.hamrow{display:flex;gap:3px;height:16px;padding:5px 9px 0;
+  background:linear-gradient(180deg,#4a3a26,#332613);border-radius:12px 12px 0 0}
+.ham{flex:1;background:linear-gradient(180deg,#dccda6,#bda87c);border-radius:2px 2px 1px 1px;
+  transform-origin:50% 100%;transition:transform .1s}
+.ham.hit{transform:rotate(-16deg) translateY(-2px)}
+.fall{height:11px;background:linear-gradient(180deg,#8d6038,#6b4726);position:relative}
+.fall::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:#8c3b3b}
+.keyboard{position:relative;height:clamp(72px,9.5vw,116px);overflow:hidden;background:#efe9d6}
 .wkey{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,#fdfcf3,#efedd9 84%,#e0e0c6);
   border-right:1px solid #cfceb2;cursor:pointer;transition:background .09s;z-index:1}
 .wkey:hover,.wkey.on{background:linear-gradient(180deg,#fffef8,var(--mint))}
 .bkey{position:absolute;top:0;height:60%;background:linear-gradient(180deg,#4a3a26,#2d2114);z-index:5;
   border-radius:0 0 5px 5px;cursor:pointer;box-shadow:0 6px 12px rgba(60,45,25,.45);transition:background .09s}
 .bkey:hover,.bkey.on{background:linear-gradient(180deg,#6d5433,#4a3a26)}
+.notesfly{position:absolute;left:0;right:0;bottom:100%;height:0;overflow:visible;pointer-events:none}
+.fnote{position:absolute;bottom:6px;font:800 19px var(--disp);color:var(--fern);
+  animation:noteUp 1.5s ease-out forwards;pointer-events:none}
+.fnote.warm{color:var(--amber)}
+@keyframes noteUp{0%{opacity:0;transform:translate(0,8px)}25%{opacity:.95}
+  100%{opacity:0;transform:translate(var(--dx,0px),-74px) rotate(var(--rot,0deg))}}
+@media(max-width:700px){.piano{left:9%;width:82%}}
+/* rolling-hills section divider */
+.hills{position:relative;z-index:2;height:120px;margin:10px 0 -60px;pointer-events:none;opacity:.55}
+.hills svg{width:100%;height:100%;display:block}
 
 /* ---- sections ---- */
 section{padding:clamp(90px,14vh,170px) 0;position:relative;z-index:3}
@@ -809,22 +982,26 @@ footer{border-top:1px solid var(--line);padding:52px 0 60px;position:relative;z-
 .foot-bottom a:hover{color:var(--fern)}
 .toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(140%);z-index:60;
   background:var(--card);border:1px solid rgba(76,138,83,.5);color:var(--ink);padding:13px 22px;border-radius:999px;
-  font-size:13.5px;font-weight:700;box-shadow:var(--shadow);transition:transform .4s cubic-bezier(.19,1,.22,1)}
-.toast.show{transform:translateX(-50%) translateY(0)}
+  font-size:13.5px;font-weight:700;box-shadow:var(--shadow);opacity:0;pointer-events:none;
+  transition:transform .4s cubic-bezier(.19,1,.22,1),opacity .3s}
+.toast.show{transform:translateX(-50%) translateY(0);opacity:1}
 
 /* ---- reduced motion: instant, still, fully readable ---- */
 @media (prefers-reduced-motion: reduce){
   html{scroll-behavior:auto}
   *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
   .reveal{opacity:1!important;transform:none!important}
-  .hero-title .line span,.hero-sub,.hero-actions,.keyboard-shell{opacity:1!important;transform:none!important;animation:none!important}
+  .hero-title .line span,.hero-sub,.hero-actions,.room-wrap{opacity:1!important;transform:none!important;animation:none!important}
   #motes{display:none!important}
   .statement .w{opacity:1!important}
   .clip .thumb .keysrow i{animation:none!important;height:55%}
+  .fnote{display:none!important}
 }
 </style>
+__AMBIENTCSS__
 </head>
 <body>
+__AMBIENT__
 <div id="progress"></div>
 <canvas id="motes"></canvas>
 
@@ -853,11 +1030,167 @@ footer{border-top:1px solid var(--line);padding:52px 0 60px;position:relative;z-
     <a class="btn btn-primary" href="/overview">Open the dashboard</a>
     <a class="btn btn-ghost" href="#mission">Read the mission ↓</a>
   </div>
-  <div class="keyboard-shell">
-    <div class="keyboard-label"><span>◂ Play me — hover or tap the keys</span><span id="notename">— · —</span></div>
-    <div class="keyboard" id="keyboard"></div>
+  <div class="room-wrap">
+    <div class="keyboard-label"><span>◂ A quiet room — hover or tap the piano keys</span><span id="notename">— · —</span></div>
+    <div class="room" id="room">
+      <svg class="scene" viewBox="0 0 1200 470" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="wallG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6ebcf"/><stop offset="1" stop-color="#d3ddba"/></linearGradient>
+          <linearGradient id="skyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d8e4c0"/><stop offset="1" stop-color="#adc696"/></linearGradient>
+          <linearGradient id="deskG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#96714a"/><stop offset="1" stop-color="#6d4f2c"/></linearGradient>
+          <radialGradient id="glG"><stop offset="0" stop-color="#f6d9a0" stop-opacity=".8"/><stop offset="1" stop-color="#f6d9a0" stop-opacity="0"/></radialGradient>
+          <radialGradient id="vinG" cx=".5" cy=".42" r=".78"><stop offset=".62" stop-color="#3a5a41" stop-opacity="0"/><stop offset="1" stop-color="#3a5a41" stop-opacity=".15"/></radialGradient>
+          <pattern id="rp1" width="46" height="120" patternUnits="userSpaceOnUse" patternTransform="rotate(9)">
+            <line x1="10" y1="0" x2="10" y2="20" stroke="#fbfdf3" stroke-width="2.1" stroke-linecap="round" opacity=".55"/></pattern>
+          <pattern id="rp2" width="62" height="150" patternUnits="userSpaceOnUse" patternTransform="rotate(9)">
+            <line x1="30" y1="0" x2="30" y2="26" stroke="#eef5df" stroke-width="1.6" stroke-linecap="round" opacity=".4"/></pattern>
+          <clipPath id="winC"><rect x="86" y="62" width="300" height="252" rx="6"/></clipPath>
+        </defs>
+        <rect width="1200" height="470" fill="url(#wallG)"/>
+        <!-- window: rain over green hills -->
+        <rect x="70" y="46" width="332" height="292" rx="12" fill="#7c5a34"/>
+        <rect x="86" y="62" width="300" height="252" rx="6" fill="url(#skyG)"/>
+        <g clip-path="url(#winC)">
+          <circle cx="152" cy="118" r="42" fill="#f2ecca" opacity=".6"/>
+          <path d="M86,252 Q170,198 250,242 T386,232 V314 H86 Z" fill="#9db786"/>
+          <path d="M86,280 Q190,238 290,274 T386,266 V314 H86 Z" fill="#83a06c"/>
+          <path d="M148,252 l13,-36 l13,36 z" fill="#6d8f5e"/>
+          <path d="M298,264 l15,-42 l15,42 z" fill="#66875a"/>
+          <rect class="rainA" x="60" y="-260" width="360" height="640" fill="url(#rp1)"/>
+          <rect class="rainB" x="60" y="-300" width="360" height="700" fill="url(#rp2)"/>
+        </g>
+        <rect x="228" y="62" width="10" height="252" fill="#7c5a34"/>
+        <rect x="86" y="182" width="300" height="10" fill="#7c5a34"/>
+        <rect x="58" y="330" width="356" height="14" rx="7" fill="#8a6a42"/>
+        <!-- curtain rod + curtain -->
+        <rect x="44" y="33" width="414" height="7" rx="3.5" fill="#6b4726"/>
+        <circle cx="44" cy="36" r="6" fill="#5a4526"/><circle cx="458" cy="36" r="6" fill="#5a4526"/>
+        <path class="curt" d="M400,40 C424,120 390,220 412,338 q10,16 34,16 L446,40 Z" fill="#5f7d55" opacity=".95"/>
+        <path class="curt" d="M418,40 C430,140 414,240 428,352" stroke="#4c663f" stroke-width="2" fill="none" opacity=".6"/>
+        <!-- plant on the sill -->
+        <path d="M108,330 l5,-20 h26 l5,20 z" fill="#b98a4e"/>
+        <path d="M120,310 C112,296 100,292 92,296 M126,310 C126,292 132,284 142,280 M132,310 C142,300 152,298 158,302"
+          stroke="#54724e" stroke-width="2.5" fill="none"/>
+        <ellipse cx="92" cy="295" rx="7" ry="4.5" fill="#5f7d55" transform="rotate(-28 92 295)"/>
+        <ellipse cx="142" cy="279" rx="7.5" ry="4.5" fill="#7e9871" transform="rotate(-58 142 279)"/>
+        <ellipse cx="158" cy="301" rx="7" ry="4.5" fill="#5f7d55" transform="rotate(20 158 301)"/>
+        <!-- framed prints -->
+        <rect x="452" y="128" width="54" height="68" rx="4" fill="#8a6a42"/>
+        <rect x="458" y="134" width="42" height="56" fill="#eef0df"/>
+        <path d="M462,176 l10,-16 l8,10 l7,-12 l9,18 z" fill="#7e9871"/>
+        <circle cx="490" cy="146" r="5" fill="#e2ab63"/>
+        <rect x="446" y="212" width="40" height="40" rx="4" fill="#8a6a42"/>
+        <rect x="451" y="217" width="30" height="30" fill="#eef0df"/>
+        <path d="M456,240 v-14 l16,-3 v14" stroke="#54724e" stroke-width="2" fill="none"/>
+        <circle cx="456" cy="241" r="2.6" fill="#54724e"/><circle cx="472" cy="238" r="2.6" fill="#54724e"/>
+        <!-- shelf one: books, radio, trailing plant -->
+        <rect x="500" y="120" width="560" height="13" rx="4" fill="#8a6a42"/>
+        <rect x="516" y="76" width="14" height="44" rx="2" fill="#54724e"/>
+        <rect x="532" y="84" width="12" height="36" rx="2" fill="#c08240"/>
+        <rect x="546" y="72" width="15" height="48" rx="2" fill="#7e9871"/>
+        <rect x="563" y="82" width="11" height="38" rx="2" fill="#a97e2f"/>
+        <rect x="576" y="76" width="13" height="44" rx="2" fill="#5f7d55"/>
+        <g transform="rotate(-14 604 120)"><rect x="597" y="76" width="13" height="44" rx="2" fill="#8a6a42"/></g>
+        <rect x="640" y="86" width="66" height="34" rx="8" fill="#7c5a34"/>
+        <circle cx="658" cy="103" r="8" fill="#e8dcc0"/>
+        <rect x="672" y="94" width="26" height="5" rx="2.5" fill="#e8dcc0" opacity=".7"/>
+        <rect x="672" y="103" width="26" height="5" rx="2.5" fill="#e8dcc0" opacity=".5"/>
+        <line x1="700" y1="86" x2="712" y2="64" stroke="#5a4526" stroke-width="2"/>
+        <path d="M754,120 l5,-22 h28 l5,22 z" fill="#b98a4e"/>
+        <path d="M768,98 C760,86 750,82 742,84 M773,98 C773,82 780,74 790,70" stroke="#54724e" stroke-width="2.5" fill="none"/>
+        <ellipse cx="742" cy="83" rx="7" ry="4.5" fill="#5f7d55" transform="rotate(-26 742 83)"/>
+        <ellipse cx="790" cy="69" rx="7.5" ry="4.5" fill="#7e9871" transform="rotate(-56 790 69)"/>
+        <g class="vineS">
+          <path d="M786,120 C796,158 776,196 790,238" stroke="#54724e" stroke-width="3" fill="none"/>
+          <ellipse cx="792" cy="150" rx="8" ry="5" fill="#5f7d55" transform="rotate(-18 792 150)"/>
+          <ellipse cx="780" cy="186" rx="8" ry="5" fill="#7e9871" transform="rotate(14 780 186)"/>
+          <ellipse cx="790" cy="226" rx="9" ry="5.5" fill="#5f7d55" transform="rotate(-8 790 226)"/>
+        </g>
+        <rect x="826" y="80" width="14" height="40" rx="2" fill="#54724e"/>
+        <rect x="842" y="88" width="12" height="32" rx="2" fill="#b25b41" opacity=".85"/>
+        <rect x="856" y="74" width="15" height="46" rx="2" fill="#7e9871"/>
+        <rect x="873" y="84" width="11" height="36" rx="2" fill="#c08240"/>
+        <rect x="900" y="98" width="34" height="22" rx="4" fill="#5a4526"/>
+        <circle cx="917" cy="109" r="7" fill="#3a2c1a" stroke="#e8dcc0" stroke-width="2"/>
+        <rect x="956" y="70" width="16" height="50" rx="2" fill="#5f7d55"/>
+        <rect x="974" y="80" width="12" height="40" rx="2" fill="#a97e2f"/>
+        <rect x="988" y="76" width="14" height="44" rx="2" fill="#54724e"/>
+        <g transform="rotate(12 1016 120)"><rect x="1010" y="78" width="13" height="42" rx="2" fill="#7e9871"/></g>
+        <!-- polaroids pinned under the shelf -->
+        <g transform="rotate(5 580 174)"><rect x="560" y="150" width="40" height="48" rx="3" fill="#f7f3e2"/><rect x="564" y="154" width="32" height="30" fill="#a7bd93"/></g>
+        <g transform="rotate(-4 635 178)"><rect x="615" y="154" width="40" height="48" rx="3" fill="#f7f3e2"/><rect x="619" y="158" width="32" height="30" fill="#ccdabb"/></g>
+        <g transform="rotate(3 690 172)"><rect x="670" y="148" width="40" height="48" rx="3" fill="#f7f3e2"/><rect x="674" y="152" width="32" height="30" fill="#e2ab63" opacity=".7"/></g>
+        <!-- wall calendar -->
+        <rect x="826" y="150" width="46" height="56" rx="4" fill="#f7f3e2"/>
+        <rect x="826" y="150" width="46" height="14" rx="4" fill="#b25b41" opacity=".8"/>
+        <circle cx="849" cy="150" r="2.5" fill="#5a4526"/>
+        <path d="M834,172 h30 M834,180 h30 M834,188 h20" stroke="#c9c2a8" stroke-width="2"/>
+        <!-- shelf two: metronome, camera, books -->
+        <rect x="860" y="222" width="260" height="12" rx="4" fill="#8a6a42"/>
+        <rect x="874" y="184" width="13" height="38" rx="2" fill="#7e9871"/>
+        <rect x="889" y="190" width="11" height="32" rx="2" fill="#54724e"/>
+        <rect x="902" y="180" width="14" height="42" rx="2" fill="#c08240"/>
+        <path d="M948,222 l9,-52 h24 l9,52 z" fill="#7c5a34"/>
+        <g class="pend"><line x1="969" y1="218" x2="969" y2="180" stroke="#e8dcc0" stroke-width="3"/><circle cx="969" cy="188" r="4.5" fill="#e2ab63"/></g>
+        <rect x="1014" y="196" width="44" height="26" rx="6" fill="#5a4526"/>
+        <circle cx="1036" cy="209" r="9" fill="#3a2c1a" stroke="#e8dcc0" stroke-width="2"/>
+        <rect x="1020" y="190" width="12" height="6" rx="2" fill="#5a4526"/>
+        <g transform="rotate(-10 1084 222)"><rect x="1078" y="182" width="13" height="40" rx="2" fill="#5f7d55"/></g>
+        <!-- the desk -->
+        <rect x="0" y="352" width="1200" height="118" fill="url(#deskG)"/>
+        <rect x="0" y="352" width="1200" height="6" fill="#a8825a" opacity=".8"/>
+        <path d="M60,392 q160,6 320,2 M700,412 q200,-6 380,2 M180,438 q240,8 420,0" stroke="#5f4327" stroke-width="2" opacity=".25" fill="none"/>
+        <!-- warm pool of lamplight across the desk -->
+        <ellipse class="lampGlow" cx="920" cy="356" rx="330" ry="110" fill="url(#glG)" opacity=".5"/>
+        <!-- left of the piano: books + headphones -->
+        <rect x="70" y="340" width="86" height="12" rx="3" fill="#54724e"/>
+        <rect x="78" y="328" width="74" height="12" rx="3" fill="#c08240"/>
+        <rect x="86" y="316" width="60" height="12" rx="3" fill="#7e9871"/>
+        <path d="M190,348 a26,26 0 0 1 52,0" stroke="#3f4f3c" stroke-width="5" fill="none"/>
+        <rect x="182" y="336" width="14" height="18" rx="6" fill="#3f4f3c"/>
+        <rect x="236" y="336" width="14" height="18" rx="6" fill="#3f4f3c"/>
+        <!-- right of the piano: mug + steam, sleeping cat, the lamp -->
+        <ellipse cx="952" cy="352" rx="20" ry="4" fill="#5f4327" opacity=".5"/>
+        <rect x="936" y="322" width="34" height="30" rx="6" fill="#b98a4e"/>
+        <path d="M970,330 a9,9 0 0 1 0,16" stroke="#b98a4e" stroke-width="5" fill="none"/>
+        <ellipse cx="953" cy="323" rx="14" ry="4" fill="#6d4f2c"/>
+        <path class="steamA" d="M946,314 q-6,-10 0,-20 q6,-10 0,-16" stroke="#fbfdf3" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path class="steamB" d="M960,314 q6,-10 0,-20 q-6,-10 0,-16" stroke="#fbfdf3" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+        <g class="catB">
+          <path class="tailF" d="M978,344 q-22,-4 -18,-24 q3,-13 18,-13" stroke="#e9dfc8" stroke-width="9" fill="none" stroke-linecap="round"/>
+          <ellipse cx="1042" cy="330" rx="56" ry="26" fill="#efe6d0"/>
+          <ellipse cx="1062" cy="322" rx="20" ry="13" fill="#e2d3b0"/>
+          <circle cx="998" cy="318" r="19" fill="#efe6d0"/>
+          <path d="M984,305 l6,-13 l9,9 z" fill="#efe6d0"/><path d="M1002,301 l8,-11 l7,11 z" fill="#efe6d0"/>
+          <path d="M987,303 l4,-8 l5,5 z" fill="#d9b8a6"/><path d="M1004,299 l5,-7 l4,7 z" fill="#d9b8a6"/>
+          <path d="M989,319 q4,3 8,0 M1003,319 q4,3 8,0" stroke="#8a7a5c" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <path d="M997,325 q2,2 4,0" stroke="#c99b86" stroke-width="2" fill="none" stroke-linecap="round"/>
+        </g>
+        <text class="zzt z1" x="1016" y="286" font-size="15" fill="#8a997d">z</text>
+        <text class="zzt z2" x="1030" y="271" font-size="12" fill="#8a997d">z</text>
+        <text class="zzt z3" x="1042" y="258" font-size="10" fill="#8a997d">z</text>
+        <ellipse class="lampGlow" cx="1078" cy="316" rx="150" ry="88" fill="url(#glG)" opacity=".65"/>
+        <ellipse cx="1128" cy="352" rx="28" ry="7" fill="#5a4526"/>
+        <path d="M1128,350 V296 Q1128,270 1102,266" stroke="#5a4526" stroke-width="6" fill="none" stroke-linecap="round"/>
+        <g transform="rotate(-24 1102 266)"><path d="M1078,252 h48 l-10,30 h-28 z" fill="#c08240"/>
+        <ellipse cx="1102" cy="284" rx="12" ry="5" fill="#f6d9a0"/></g>
+        <!-- soft vignette -->
+        <rect width="1200" height="470" fill="url(#vinG)"/>
+      </svg>
+      <div class="piano" id="piano">
+        <div class="notesfly" id="notesLayer"></div>
+        <div class="hamrow" id="hamrow"></div>
+        <div class="fall"></div>
+        <div class="keyboard" id="keyboard"></div>
+      </div>
+    </div>
   </div>
 </header>
+
+<div class="hills" aria-hidden="true"><svg viewBox="0 0 1440 120" preserveAspectRatio="none">
+<path d="M0,70 C240,20 480,110 720,70 C960,30 1200,100 1440,60 V120 H0 Z" fill="#c5d3ac"/>
+<path d="M0,90 C260,50 520,120 780,88 C1040,58 1240,110 1440,84 V120 H0 Z" fill="#b3c69a" opacity=".8"/>
+</svg></div>
 
 <section class="wrap" id="mission">
   <div class="sec-tag reveal">The mission</div>
@@ -956,6 +1289,11 @@ footer{border-top:1px solid var(--line);padding:52px 0 60px;position:relative;z-
     </div>
   </div>
 </section>
+
+<div class="hills" aria-hidden="true"><svg viewBox="0 0 1440 120" preserveAspectRatio="none">
+<path d="M0,60 C260,110 520,26 780,66 C1040,104 1240,40 1440,72 V120 H0 Z" fill="#c5d3ac"/>
+<path d="M0,88 C280,120 560,54 840,86 C1100,114 1280,70 1440,92 V120 H0 Z" fill="#b3c69a" opacity=".8"/>
+</svg></div>
 
 <section class="wrap cta">
   <div class="reveal">
@@ -1089,11 +1427,36 @@ document.querySelectorAll('.reveal').forEach(el=>{rObs?rObs.observe(el):el.class
       o1.start(t);o2.start(t);o1.stop(t+2);o2.stop(t+2);
     }catch(e){}
   }
+  /* hammers behind the cutaway rail — one per white key, kicked on every press */
+  const hamrow=document.getElementById('hamrow'),hams=[];
+  whites.forEach(()=>{const h=document.createElement('span');h.className='ham';hamrow.appendChild(h);hams.push(h);});
+  function whiteIndexFor(midi){
+    let c=-1;
+    for(let m=START;m<=midi;m++){if(!NOTES[(m-START)%12].includes('#'))c++;}
+    return Math.max(0,Math.min(c,hams.length-1));
+  }
+  /* floating notes drifting up from the pressed key */
+  const notesLayer=document.getElementById('notesLayer'),GLYPHS=['♪','♫','♩'];
+  function spawnNote(el){
+    if(RM||!notesLayer)return;
+    const n=document.createElement('span');
+    n.className='fnote'+(Math.random()<.4?' warm':'');
+    n.textContent=GLYPHS[Math.floor(Math.random()*GLYPHS.length)];
+    const r=el.getBoundingClientRect(),p=notesLayer.getBoundingClientRect();
+    n.style.left=(r.left-p.left+r.width/2-6)+'px';
+    n.style.setProperty('--dx',(Math.random()*48-24).toFixed(0)+'px');
+    n.style.setProperty('--rot',(Math.random()*30-15).toFixed(0)+'deg');
+    notesLayer.appendChild(n);
+    setTimeout(()=>n.remove(),1550);
+  }
   let last=null;
   function press(el){
     if(!el||el===last)return;last=el;
     el.classList.add('on');setTimeout(()=>el.classList.remove('on'),240);
     nameEl.textContent=el.dataset.name+' · felt';
+    const h=hams[whiteIndexFor(+el.dataset.midi)];
+    if(h){h.classList.add('hit');setTimeout(()=>h.classList.remove('hit'),150);}
+    spawnNote(el);
     tone(+el.dataset.midi);
   }
   kb.addEventListener('pointerdown',e=>{const k=e.target.closest('.wkey,.bkey');last=null;press(k);});
@@ -1278,6 +1641,8 @@ def render_landing_l() -> str:
         _LANDING_L
         .replace("__FONTHEAD__", FONT_HEAD_L)
         .replace("__BRANDSVG__", BRAND_SVG_L)
+        .replace("__AMBIENTCSS__", AMBIENT_CSS)
+        .replace("__AMBIENT__", AMBIENT_HTML)
         .replace("/*__DATA__*/{}", "/*__DATA__*/" + json.dumps(data))
     )
 
