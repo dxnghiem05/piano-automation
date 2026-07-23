@@ -1161,8 +1161,12 @@ document.querySelectorAll('.reveal').forEach(el=>{rObs?rObs.observe(el):el.class
       +'<h4>'+(n===D.week?'← You are here':(n<D.week?'Done':'Week '+n))+'</h4><p>'+esc(wk[1])+'</p>';
     track.appendChild(el);rObs?rObs.observe(el):el.classList.add('in');
   });
-  const now=track.querySelector('.now');
-  if(now)setTimeout(()=>{now.scrollIntoView({behavior:RM?'auto':'smooth',inline:'center',block:'nearest'});},600);
+  /* center the current week INSIDE the horizontal timeline only — never scroll the page */
+  const now=track.querySelector('.now'),tl=document.getElementById('timeline');
+  if(now&&tl)setTimeout(()=>{
+    const left=now.offsetLeft-(tl.clientWidth-now.offsetWidth)/2;
+    tl.scrollTo({left:Math.max(0,left),behavior:RM?'auto':'smooth'});
+  },600);
 })();
 
 /* ---------- moods slider ---------- */
@@ -1276,3 +1280,829 @@ def render_landing_l() -> str:
         .replace("__BRANDSVG__", BRAND_SVG_L)
         .replace("/*__DATA__*/{}", "/*__DATA__*/" + json.dumps(data))
     )
+
+
+# ---------------------------------------------------------------------------
+#  OVERVIEW  (/overview)
+# ---------------------------------------------------------------------------
+def render_overview_l() -> str:
+    status = d.build_status()
+    latest_rows = d.latest_video_stats()
+    total_views = sum(d.parse_stat_int(r.get("view_count", "")) for r in latest_rows)
+    hours = d.best_posting_hours()
+    best_hour = str(hours[0]["hour"]) if hours else "—"
+    delta = d._today_views_delta()
+    running = bool(status["run"]["running"])
+    stats_running = bool(status["run"].get("stats_running"))
+    input_count = int(status["input_count"])
+    clip_count = int(status["clip_count"])
+    uploaded_today = d._uploaded_today_count()
+
+    now = datetime.now(ZoneInfo(config.TIMEZONE))
+    future = sorted(
+        [r for r in d.build_queue_rows() if (p := d.parse_iso_datetime(r.get("scheduled_publish_time", ""))) and p > now],
+        key=lambda r: d.parse_iso_datetime(r.get("scheduled_publish_time", "")),
+    )
+    next_post = html.escape(future[0]["display_time"]) if future else "None scheduled"
+
+    rows1d = d.chart_view_gains("1d")
+    labels = [str(r.get("label", "")) for r in rows1d]
+    data = [int(r.get("views", 0)) for r in rows1d]
+    hot = [i for i, r in enumerate(rows1d) if r.get("fill")]
+    chart_svg = bar_chart_l(labels, data, hot)
+
+    log_lines = d.live_dashboard_log_lines(40)
+    log_html = "".join(
+        f'<div class="ln {d._log_line_class(l[8:].lstrip())}"><span class="t">{html.escape(l[:5])}</span>'
+        f'{html.escape(d._pretty_log_message(l[8:180].lstrip()))}</div>'
+        for l in log_lines
+    ) or '<div class="skel" style="width:82%"></div><div class="skel" style="width:64%"></div><div class="skel" style="width:73%"></div>'
+
+    pending = d.count_pending_clips()
+    try:
+        first_slot = d.format_queue_time(d.generate_schedule(1)[0].isoformat()) if pending else ""
+    except Exception:  # noqa: BLE001 - a scheduling hiccup must not break the page
+        first_slot = ""
+    quota = d.quota_status()
+    quota_pct = min(100, round(int(quota["used"]) / int(quota["cap"]) * 100))
+    if quota["exhausted"]:
+        quota_txt = f'{quota["used"]} of {quota["cap"]} · daily limit hit'
+        quota_cls = " hot"
+    elif int(quota["remaining"]) <= max(1, int(quota["cap"]) // 10):
+        quota_txt = f'{quota["used"]} of {quota["cap"]} · {quota["remaining"]} left'
+        quota_cls = " warn"
+    else:
+        quota_txt = f'{quota["used"]} of {quota["cap"]} · {quota["remaining"]} left'
+        quota_cls = ""
+    busy = running or stats_running
+
+    run_progress = (
+        f'<div class="runprog{" on" if busy else ""}" id="runProg">'
+        '<div class="track"><div class="fill indet" id="runFill"></div></div>'
+        '<div class="lbl"><span id="runLabel">'
+        + ("Run in progress…" if running else ("Refreshing YouTube stats…" if stats_running else ""))
+        + '</span>'
+        '<form class="inline" action="/stop" method="post" data-owner-only id="stopForm"'
+        + ('' if running else ' style="display:none"') +
+        '><input type="hidden" name="redirect_to" value="/overview">'
+        '<button class="btn stop" type="submit">■ Stop</button></form>'
+        '</div></div>'
+    )
+    quota_meter = (
+        '<div class="quota" data-owner-only>'
+        '<div class="qrow"><span class="ql">YouTube uploads today</span>'
+        f'<span class="qv{quota_cls}" id="quotaTxt">{quota_txt}</span></div>'
+        f'<div class="track"><div class="fill{" hot" if quota["exhausted"] else ""}" id="quotaFill" style="width:{quota_pct}%"></div></div>'
+        '</div>'
+    )
+    log_feed = (
+        '<div class="logwrap" data-owner-only>'
+        '<div class="logbar"><span class="ll">Live activity log</span>'
+        '<span class="lastrun" id="lastRun"></span>'
+        '<button type="button" id="logFullBtn">⛶ Expand</button></div>'
+        f'<div class="log" id="liveLog">{log_html}</div></div>'
+    )
+    confirm_modal = (
+        '<div class="modal-back" id="runModal" data-owner-only>'
+        '<div class="modal"><h3>Start Clip + Upload?</h3>'
+        '<p class="sub" id="runModalText"></p>'
+        '<div class="modal-actions">'
+        '<button class="btn" type="button" id="runCancel">Cancel</button>'
+        '<button class="btn primary" type="button" id="runConfirm">Yes, start the run</button>'
+        '</div></div></div>'
+    )
+
+    body = (
+        '<div class="row r-2 mt">'
+        '<div class="panel rv"><p class="eyebrow">Total channel views</p>'
+        f'<div class="hero-num" data-live="total_views">{total_views:,}</div>'
+        f'<div class="sub" style="margin-top:8px">+<b style="color:var(--good)" data-live="today_views">{delta:,}</b> overnight · best hour <b style="color:var(--amber)">{html.escape(best_hour)}</b> · today’s gains below</div>'
+        f'{chart_svg}</div>'
+        '<div class="panel rv"><h3>Live activity</h3>'
+        + run_progress + quota_meter +
+        '<div class="now-card" style="margin-top:14px"><div class="big-np"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>'
+        f'<div><b style="font-size:15px" id="liveState">{"Pipeline running…" if running else ("Refreshing YouTube stats…" if stats_running else "Pipeline idle · ready")}</b>'
+        '<div class="sub" style="margin-top:2px">Drop videos in input, then Clip + Upload</div></div></div>'
+        '<form id="upform" class="upzone" action="/upload" method="post" enctype="multipart/form-data" data-owner-only>'
+        '<input type="hidden" name="upload_action" value="upload_and_clip">'
+        '<input id="upfile" type="file" name="videos" accept=".mp4,.mov" multiple style="color:var(--soft);font-size:12px;margin-bottom:10px"><br>'
+        '<button class="btn primary" type="submit">Upload &amp; clip</button>'
+        '<div id="upprog" style="display:none;margin-top:12px">'
+        '<div style="height:9px;border-radius:6px;background:var(--well);overflow:hidden">'
+        '<div id="upbar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--sage),var(--lamp));transition:width .15s"></div></div>'
+        '<div id="upmsg" class="sub" style="margin-top:7px;font-size:12px">Uploading… 0%</div></div>'
+        '</form>'
+        + log_feed + '</div>'
+        '</div>'
+        '<div class="row r-4 mt">'
+        f'<div class="chip rv"><div class="l">Input videos</div><div class="v" id="inputCount" data-live="input_count">{input_count}</div></div>'
+        f'<div class="chip rv"><div class="l">Clips ready</div><div class="v" data-live="clip_count">{clip_count:,}</div></div>'
+        f'<div class="chip rv"><div class="l">Next post</div><div class="v" style="font-size:15px" data-live-text="next_post">{next_post}</div></div>'
+        f'<div class="chip rv"><div class="l">Uploaded today</div><div class="v" data-live="uploaded_today">{uploaded_today}</div></div>'
+        '</div>'
+        + confirm_modal + _recolor(d.UPLOAD_PROGRESS_SCRIPT)
+    )
+    pill_label = "Running" if running else ("Refreshing stats…" if stats_running else "Ready")
+    ready = '<span class="pill ready"><span class="d"></span><span id="livePill">' + pill_label + '</span></span>'
+    top_actions = ready + (
+        f'<form class="inline" action="/run" method="post" data-owner-only id="runForm" '
+        f'data-pending="{len(pending)}" data-first-slot="{html.escape(first_slot)}">'
+        '<input type="hidden" name="redirect_to" value="/overview">'
+        '<button class="btn primary" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>Clip + Upload</button></form>'
+        '<form class="inline" action="/refresh-stats" method="post" data-owner-only><input type="hidden" name="redirect_to" value="/overview">'
+        '<button class="btn" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>Refresh</button></form>'
+    )
+    return render_page_l(
+        "overview", "The desk", "Overview",
+        "Your whole Shorts studio, one calm glance.", body,
+        top_actions=top_actions,
+    )
+
+
+# ---------------------------------------------------------------------------
+#  YOUTUBE STATS  (/stats)
+# ---------------------------------------------------------------------------
+def render_stats_l(selected_range: str = "1d", *_ignore, **_kw) -> str:
+    latest_rows = d.latest_video_stats()
+    total_views = sum(d.parse_stat_int(r.get("view_count", "")) for r in latest_rows)
+    total_likes = sum(d.parse_stat_int(r.get("like_count", "")) for r in latest_rows)
+    total_comments = sum(d.parse_stat_int(r.get("comment_count", "")) for r in latest_rows)
+    engagement = ((total_likes + total_comments) / total_views * 100) if total_views else 0.0
+    tracked = len(latest_rows)
+    delta = d._today_views_delta()
+    uploads = d.count_upload_records()
+    clips_ready = int(d.build_status()["clip_count"])
+    uploaded_today = d._uploaded_today_count()
+
+    rows1w = d.chart_view_gains("1w")
+    labels = [str(r.get("label", "")) for r in rows1w]
+    data = [int(r.get("views", 0)) for r in rows1w]
+    top_i = data.index(max(data)) if data and max(data) > 0 else -1
+    chart_svg = bar_chart_l(labels, data, [top_i] if top_i >= 0 else [])
+
+    def kpi(cls, lab, val, delta_txt, dcolor="", live="", spark=""):
+        style = f' style="color:{dcolor}"' if dcolor else ""
+        live_attr = f' data-live="{live}"' if live else ""
+        return (
+            f'<div class="kpi rv {cls}"><div class="lab">{lab}</div><div class="val"{live_attr}>{val}</div>'
+            f'<div class="d"{style}>{delta_txt}</div>{spark}</div>'
+        )
+
+    views_7d = [int(r.get("views", 0)) for r in rows1w]
+    kpis = (
+        '<div class="row r-4 mt">'
+        + kpi("kc-g", "Total Views", f"{total_views:,}", f'▲ <span data-live="today_views">{delta:,}</span> today',
+              live="total_views", spark=d.svg_sparkline(views_7d, "#4c8a53"))
+        + kpi("kc-b", "Tracked Clips", f"{tracked:,}", f'<span data-live="clip_count">{clips_ready:,}</span> clips ready')
+        + kpi("kc-t", "Upload Records", f"{uploads:,}", f'▲ <span data-live="uploaded_today">{uploaded_today}</span> today',
+              live="upload_records", spark=d.svg_sparkline(d._uploads_last_7_days(), "#c08240"))
+        + kpi("kc-a", "Engagement", f"{engagement:.2f}%", f"{total_likes:,} likes · {total_comments:,} comments", "var(--faint)")
+        + '</div>'
+    )
+
+    ranked = sorted(latest_rows, key=lambda r: d.parse_stat_int(r.get("view_count", "")), reverse=True)[:6]
+    top_rows = []
+    for i, r in enumerate(ranked, 1):
+        cap = d._cap(r.get("title", ""), r.get("clip_filename", ""))
+        top_rows.append(
+            f'<div class="lead"><div class="rk">{i}</div><div class="nm"><b>{cap}</b><small>{html.escape(r.get("clip_filename", ""))}</small></div>'
+            f'<div class="nu"><b>{d.parse_stat_int(r.get("view_count", "")):,}</b><small>{d.parse_stat_int(r.get("like_count", "")):,} likes</small></div></div>'
+        )
+    top_html = "".join(top_rows) or '<p class="sub">No ranked videos yet.</p>'
+
+    hours = d.best_posting_hours()[:8]
+    maxv = max((float(h["average_views"]) for h in hours), default=1) or 1
+    pk = "".join(
+        f'<div class="pk {"best" if i == 0 else ""}"><div class="v">{float(h["average_views"]):,.0f}</div>'
+        f'<div class="col" style="height:{max(6, round(float(h["average_views"]) / maxv * 100))}%"></div><div class="h">{html.escape(str(h["hour"]))}</div></div>'
+        for i, h in enumerate(hours)
+    )
+
+    from collections import Counter
+    qrows = d.build_queue_rows()
+    counts = Counter(d.queue_status(r.get("status", ""), r.get("scheduled_publish_time", "")) for r in qrows)
+    now = datetime.now(ZoneInfo(config.TIMEZONE))
+    upcoming = sorted(
+        [r for r in qrows if (p := d.parse_iso_datetime(r.get("scheduled_publish_time", ""))) and p > now],
+        key=lambda r: d.parse_iso_datetime(r.get("scheduled_publish_time", "")),
+    )[:8]
+    play = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+    qlog_rows = []
+    for i, r in enumerate(upcoming):
+        np = play if i == 0 else f'<b style="font-size:13px">{i + 1}</b>'
+        cap = d._cap(r.get("title", ""), r.get("clip_filename", ""))
+        qlog_rows.append(
+            f'<div class="set"><div class="np">{np}</div>'
+            f'<div class="mid"><b>{cap}</b><small>{html.escape(r.get("clip_filename", ""))}</small></div>'
+            f'<div class="time">{html.escape(r.get("display_time", ""))}</div><span class="badge sch">Scheduled</span></div>'
+        )
+    qlog = "".join(qlog_rows) or '<p class="sub">Nothing scheduled ahead.</p>'
+
+    ds_btn = '<a class="btn" href="/data-science"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Data-Science Tracker</a>'
+
+    body = (
+        kpis
+        + '<div class="row r-2 mt">'
+        f'<div class="panel rv"><h3>Views gained · last 7 days <small>· amber = best day</small></h3>{chart_svg}</div>'
+        f'<div class="panel rv"><h3>Top performers</h3>{top_html}</div>'
+        '</div>'
+        f'<div class="panel mt rv"><h3>Best posting hours <small>· taller key = more avg views · amber = the lamp-lit hour</small></h3><div class="pk-wrap">{pk}</div></div>'
+        '<div class="panel mt rv"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">'
+        '<h3 style="margin:0">Upcoming queue <small>· next tracks cued to post</small></h3>'
+        f'<span style="color:var(--soft);font-size:12.5px;font-weight:800"><span style="color:var(--good)">{counts.get("uploaded", 0)}</span> uploaded · <span style="color:var(--moss)">{counts.get("scheduled", 0)}</span> scheduled</span></div>'
+        f'{qlog}</div>'
+    )
+    top_actions = ds_btn + (
+        '<form class="inline" action="/refresh-stats" method="post" data-owner-only><input type="hidden" name="redirect_to" value="/stats">'
+        '<button class="btn primary" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>Refresh Stats</button></form>'
+    )
+    return render_page_l(
+        "stats", "The listening room", "YouTube Stats",
+        "Where and when your clips actually land.", body,
+        top_actions=top_actions,
+    )
+
+
+# ---------------------------------------------------------------------------
+#  TIKTOK CANDIDATES  (/tiktok-candidates)
+# ---------------------------------------------------------------------------
+def render_tiktok_candidates_l(selected_date: str = "") -> str:
+    _ = selected_date
+    today = datetime.now(ZoneInfo(config.TIMEZONE)).date()
+    medal = ["\U0001f947", "\U0001f948", "\U0001f949"]
+    cls = ["gold", "silver", "bronze"]
+
+    def download_btn(clip_filename: str) -> str:
+        if not clip_filename:
+            return ''
+        if not (config.CLIPS_DIR / clip_filename).exists():
+            return '<div class="sub" style="margin-top:12px;font-size:11.5px">clip file not on disk</div>'
+        href = "/clips/" + quote(clip_filename)
+        return (
+            f'<a class="btn primary" href="{html.escape(href)}" download '
+            'style="width:100%;justify-content:center;margin-top:12px">'
+            + d.DOWNLOAD_CLIP_ICON + 'Download clip</a>'
+        )
+
+    tiktok_connected = tiktok.is_connected()
+
+    def post_btn(clip_filename: str, caption: str, compact: bool = False) -> str:
+        if not clip_filename or not (config.CLIPS_DIR / clip_filename).exists():
+            return ''
+        label = 'Send' if compact else 'Send to TikTok'
+        icon = '' if compact else d.TIKTOK_ICON
+        if compact:
+            btn_style = 'padding:4px 10px;font-size:12px'
+            wrap_style = 'display:inline'
+        else:
+            btn_style = 'width:100%;justify-content:center'
+            wrap_style = 'margin-top:8px;width:100%'
+        if not tiktok_connected:
+            a_style = btn_style if compact else 'width:100%;justify-content:center;margin-top:8px'
+            return (
+                f'<a class="btn" data-owner-only href="/tiktok/connect" style="{a_style}" '
+                f'title="Connect your TikTok account first">{icon}{label}</a>'
+            )
+        return (
+            f'<form class="inline" action="/tiktok/post" method="post" data-owner-only '
+            "onsubmit=\"return confirm('Send this clip to your TikTok inbox as a draft? "
+            "You will finish the caption and post it from the TikTok app.');\" "
+            f'style="{wrap_style}">'
+            f'<input type="hidden" name="clip_filename" value="{html.escape(clip_filename)}">'
+            f'<input type="hidden" name="caption" value="{html.escape(caption)}">'
+            f'<button class="btn" type="submit" style="{btn_style}">{icon}{label}</button>'
+            '</form>'
+        )
+
+    def caption_box(title: str, clip_filename: str, compact: bool = False) -> str:
+        cap = d.tiktok_caption(title, clip_filename)
+        cap_attr = html.escape(cap)
+        copy_js = (
+            "navigator.clipboard.writeText(this.getAttribute('data-cap'));"
+            "var t=this.textContent;this.textContent='Copied';"
+            "setTimeout(function(b){return function(){b.textContent=t}}(this),1300);"
+        )
+        if compact:
+            return (
+                f'<button class="btn" type="button" data-owner-only data-cap="{cap_attr}" '
+                f'style="padding:4px 10px;font-size:12px" onclick="{copy_js}">Copy caption</button>'
+            )
+        preview = html.escape(cap.replace("\n\n", "  "))
+        return (
+            '<div data-owner-only style="margin-top:8px;text-align:left">'
+            f'<div class="sub" style="font-size:11.5px;line-height:1.4;white-space:normal;'
+            f'opacity:.85;margin-bottom:5px">{preview}</div>'
+            f'<button class="btn" type="button" data-cap="{cap_attr}" '
+            f'style="width:100%;justify-content:center;padding:5px 10px;font-size:12px" '
+            f'onclick="{copy_js}">Copy caption</button>'
+            '</div>'
+        )
+
+    all_days = d.tiktok_candidate_days()
+    blocks = []
+    for day in all_days:
+        try:
+            day_d = datetime.fromisoformat(str(day["date"])).date()
+        except ValueError:
+            continue
+        if (today - day_d).days > 6:
+            continue
+        cand = list(day["candidates"])[:3]
+        pods = []
+        for i, c in enumerate(cand):
+            title = d._cap(str(c["title"]), str(c["clip_filename"]))
+            clip_fn = str(c["clip_filename"])
+            pods.append(
+                f'<div class="pod {cls[i]}"><div class="medal">{medal[i]}</div><div class="w">{title}</div>'
+                f'<div class="c">{html.escape(clip_fn)}</div>'
+                f'<div class="met"><b>{int(c["views"]):,}</b> views · <b>{int(c["likes"]):,}</b> likes</div>'
+                f'{download_btn(clip_fn)}{post_btn(clip_fn, d._clean_title(str(c["title"]), clip_fn))}'
+                f'{caption_box(str(c["title"]), clip_fn)}</div>'
+            )
+        while len(pods) < 3:
+            pods.append('<div class="pod"><div class="met sub">—</div></div>')
+        ordered = pods[1] + pods[0] + pods[2]
+        age = (today - day_d).days
+        if age == 0:
+            qualifier = "Today"
+        elif age == 1:
+            qualifier = "Yesterday"
+        else:
+            qualifier = day_d.strftime("%A")
+        label = f'<b>{html.escape(qualifier)}</b> · {html.escape(d.format_stats_date(str(day["date"])))}'
+        blocks.append(f'<div class="day-block rv"><h4>{label}</h4><div class="podium">{ordered}</div></div>')
+
+    grid = "".join(blocks) or '<div class="panel"><div class="placeholder"><h3>No candidates in the past week</h3><div>Once clips have 24h of stats they appear here.</div></div></div>'
+
+    how_panel = (
+        '<div class="panel rv" style="margin-bottom:16px;display:flex;align-items:center;'
+        'justify-content:space-between;gap:16px;flex-wrap:wrap">'
+        '<div style="max-width:640px">'
+        '<h3 style="margin:0 0 4px">Post them yourself, one tap at a time</h3>'
+        '<span class="sub">Open the TikTok upload page and log in, then <b>Download clip</b> on any '
+        'winner below and drag the file in. You decide what goes live — nothing posts automatically.</span>'
+        '</div>'
+        '<a class="btn primary" href="https://www.tiktok.com/tiktokstudio/upload" target="_blank" rel="noopener">'
+        + d.TIKTOK_ICON + 'Open TikTok Upload</a>'
+        '</div>'
+    )
+
+    banner = ''
+    if d.TIKTOK_RESULT.get("error"):
+        banner = (
+            '<div class="panel" data-owner-only style="margin-bottom:16px;border-left:3px solid var(--err)">'
+            f'<b style="color:var(--err)">{html.escape(d.TIKTOK_RESULT["error"])}</b></div>'
+        )
+    elif d.TIKTOK_RESULT.get("message"):
+        banner = (
+            '<div class="panel" data-owner-only style="margin-bottom:16px;border-left:3px solid var(--good)">'
+            f'<b style="color:var(--good)">{html.escape(d.TIKTOK_RESULT["message"])}</b></div>'
+        )
+
+    if tiktok_connected:
+        disp = tiktok.connected_display()
+        who = html.escape(disp.get("display_name") or "your TikTok account")
+        connect_panel = (
+            '<div class="panel rv" data-owner-only style="margin-bottom:16px;display:flex;'
+            'align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">'
+            '<div style="max-width:640px">'
+            f'<h3 style="margin:0 0 4px">Connected as {who} · draft upload is on</h3>'
+            '<span class="sub">Hit <b>Send to TikTok</b> on any winner below and it uploads to your '
+            'TikTok app as a <b>draft</b> — open TikTok, tap the notification, add a caption and post it '
+            'when you want. Nothing goes live until you post it yourself.</span>'
+            '</div>'
+            '<a class="btn" href="/tiktok/disconnect">Disconnect</a>'
+            '</div>'
+        )
+    else:
+        connect_panel = (
+            '<div class="panel rv" data-owner-only style="margin-bottom:16px;display:flex;'
+            'align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">'
+            '<div style="max-width:640px">'
+            '<h3 style="margin:0 0 4px">Connect your TikTok account</h3>'
+            '<span class="sub">Authorize once to turn on one-click posting from this page. '
+            f'Callback in use: <code>{html.escape(tiktok.redirect_uri())}</code></span>'
+            '</div>'
+            '<a class="btn primary" href="/tiktok/connect">' + d.TIKTOK_ICON + 'Connect TikTok</a>'
+            '</div>'
+        )
+
+    arch_days = []
+    for day in all_days:
+        cands = list(day["candidates"])[:5]
+        if not cands:
+            continue
+        try:
+            day_label = datetime.fromisoformat(str(day["date"])).date().strftime("%a · %b %d, %Y")
+        except ValueError:
+            day_label = str(day["date"])
+        rows = []
+        for i, c in enumerate(cands):
+            clip_fn = str(c["clip_filename"])
+            title = html.escape(d._clean_title(str(c["title"]), clip_fn))
+            exists = bool(clip_fn) and (config.CLIPS_DIR / clip_fn).exists()
+            if exists:
+                dl = (
+                    f'<a class="btn" href="/clips/{quote(clip_fn)}" download '
+                    'style="padding:4px 10px;font-size:12px">Download</a>'
+                )
+                post = post_btn(clip_fn, d._clean_title(str(c["title"]), clip_fn), compact=True)
+                cap = caption_box(str(c["title"]), clip_fn, compact=True)
+            else:
+                dl = '<span class="sub" style="font-size:11px">no file</span>'
+                post = ''
+                cap = ''
+            rows.append(
+                '<div style="display:flex;align-items:center;gap:10px;padding:7px 0;'
+                'border-bottom:1px solid var(--line)">'
+                f'<span style="width:26px;color:var(--faint);font-weight:800">#{i + 1}</span>'
+                '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;'
+                f'white-space:nowrap">{title}</span>'
+                f'<span class="sub" style="white-space:nowrap;font-size:12px">'
+                f'{int(c["views"]):,} views · {int(c["likes"]):,} likes</span>'
+                f'<span style="display:flex;gap:6px;flex-shrink:0">{dl}{post}{cap}</span>'
+                '</div>'
+            )
+        arch_days.append(
+            '<div style="margin:14px 0 4px;font-weight:800">' + html.escape(day_label) + '</div>'
+            + ''.join(rows)
+        )
+    archive = ''
+    if arch_days:
+        archive = (
+            '<details class="panel" style="margin-top:16px">'
+            '<summary style="cursor:pointer;font-weight:800;font-size:15px;font-family:var(--disp)">'
+            'All past candidates · top 5 per day, full history</summary>'
+            '<div class="sub" style="margin:6px 0 4px">Every winner ever, oldest days below newest. '
+            'Post any of them privately with one tap — collapsed by default so it stays out of the way.</div>'
+            + ''.join(arch_days)
+            + '</details>'
+        )
+
+    body = banner + connect_panel + how_panel + grid + archive
+    top_actions = (
+        '<a class="btn" href="https://www.tiktok.com/tiktokstudio/upload" target="_blank" rel="noopener">'
+        + d.TIKTOK_ICON + 'Open TikTok</a>'
+        '<a class="btn" href="/tiktok-candidates.csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>Download CSV</a>'
+    )
+    return render_page_l(
+        "tiktok", "YouTube winners → TikTok", "TikTok Candidates",
+        "The daily podium of clips worth reposting — download a winner and post it yourself.",
+        body, top_actions=top_actions,
+    )
+
+
+# ---------------------------------------------------------------------------
+#  TIKTOK STATS  (/tiktok-stats)
+# ---------------------------------------------------------------------------
+def render_tiktok_stats_l() -> str:
+    connected = tiktok.is_connected()
+    snap = d.read_tiktok_video_stats()
+    videos = list(snap.get("videos", []) or [])
+    videos.sort(key=lambda v: d._tt_int(v.get("view_count")), reverse=True)
+
+    banner = ''
+    if d.TIKTOK_RESULT.get("error"):
+        banner = ('<div class="panel" data-owner-only style="margin-bottom:16px;border-left:3px solid var(--err)">'
+                  f'<b style="color:var(--err)">{html.escape(d.TIKTOK_RESULT["error"])}</b></div>')
+    elif d.TIKTOK_RESULT.get("message"):
+        banner = ('<div class="panel" data-owner-only style="margin-bottom:16px;border-left:3px solid var(--good)">'
+                  f'<b style="color:var(--good)">{html.escape(d.TIKTOK_RESULT["message"])}</b></div>')
+
+    if not connected:
+        body = banner + (
+            '<div class="panel"><div class="placeholder"><h3>Connect TikTok to see your stats</h3>'
+            '<div>Once your TikTok account is connected, refresh to pull view, like, comment and share '
+            'counts for the videos you have posted. This data is stored separately from your YouTube stats.</div>'
+            '<a class="btn primary" data-owner-only href="/tiktok/connect" style="margin-top:12px">'
+            + d.TIKTOK_ICON + 'Connect TikTok</a></div></div>'
+        )
+        return render_page_l(
+            "tiktokstats", "The second room", "TikTok Stats",
+            "Views, likes and engagement on the clips you have posted to TikTok.", body,
+        )
+
+    tot_views = sum(d._tt_int(v.get("view_count")) for v in videos)
+    tot_likes = sum(d._tt_int(v.get("like_count")) for v in videos)
+    tot_comments = sum(d._tt_int(v.get("comment_count")) for v in videos)
+    tot_shares = sum(d._tt_int(v.get("share_count")) for v in videos)
+    chips = (
+        '<div class="row r-4 mt" style="grid-template-columns:repeat(5,1fr)">'
+        f'<div class="chip rv"><div class="l">Posts</div><div class="v">{len(videos):,}</div></div>'
+        f'<div class="chip rv"><div class="l">Views</div><div class="v">{tot_views:,}</div></div>'
+        f'<div class="chip rv"><div class="l">Likes</div><div class="v">{tot_likes:,}</div></div>'
+        f'<div class="chip rv"><div class="l">Comments</div><div class="v">{tot_comments:,}</div></div>'
+        f'<div class="chip rv"><div class="l">Shares</div><div class="v">{tot_shares:,}</div></div>'
+        '</div>'
+    )
+
+    if videos:
+        head = ('<tr><th>Video</th><th>Views</th><th>Likes</th><th>Comments</th><th>Shares</th><th>Posted</th></tr>')
+        rows = []
+        for v in videos:
+            raw_title = str(v.get("title") or v.get("video_description") or "").strip()
+            title = html.escape(raw_title[:80] or "(no caption)")
+            url = html.escape(str(v.get("share_url") or "#"))
+            try:
+                ct = d._tt_int(v.get("create_time"))
+                posted = datetime.fromtimestamp(ct, ZoneInfo(config.TIMEZONE)).strftime("%b %d, %Y") if ct else "—"
+            except (ValueError, OSError, OverflowError):
+                posted = "—"
+            rows.append(
+                '<tr>'
+                f'<td style="max-width:340px"><a style="color:var(--fern);font-weight:700" href="{url}" target="_blank" rel="noopener">{title}</a></td>'
+                f'<td><b>{d._tt_int(v.get("view_count")):,}</b></td>'
+                f'<td>{d._tt_int(v.get("like_count")):,}</td>'
+                f'<td>{d._tt_int(v.get("comment_count")):,}</td>'
+                f'<td>{d._tt_int(v.get("share_count")):,}</td>'
+                f'<td class="sub">{posted}</td></tr>'
+            )
+        table = (
+            '<div class="panel mt rv"><h3>Your TikTok videos <small>· sorted by views</small></h3>'
+            f'<div style="overflow-x:auto"><table><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table></div></div>'
+        )
+    else:
+        table = (
+            '<div class="panel mt"><div class="placeholder"><h3>No TikTok videos yet</h3>'
+            '<div>Once you have posted clips to this account, hit <b>Refresh TikTok stats</b> to pull them. '
+            'Only public posts show up here.</div></div></div>'
+        )
+
+    fetched_note = ''
+    if snap.get("fetched_at"):
+        try:
+            ft = datetime.fromisoformat(snap["fetched_at"]).strftime("%b %d, %Y %I:%M %p")
+            fetched_note = f'<div class="sub" style="margin-top:10px">Last refreshed {html.escape(ft)}</div>'
+        except ValueError:
+            pass
+
+    body = banner + chips + table + fetched_note
+    top_actions = (
+        '<form class="inline" action="/tiktok-stats/refresh" method="post" data-owner-only>'
+        '<button class="btn primary" type="submit">Refresh TikTok stats</button></form>'
+    )
+    return render_page_l(
+        "tiktokstats", "The second room", "TikTok Stats",
+        "Views, likes and engagement on your TikTok posts — separate from the YouTube data.",
+        body, top_actions=top_actions,
+    )
+
+
+# ---------------------------------------------------------------------------
+#  VIDEO TRACKER  (/tracker)
+# ---------------------------------------------------------------------------
+def render_tracker_l() -> str:
+    clips = d._recent_tracker_clips(14)
+    project = d.summarize_project_dataset(d.read_project_dataset())
+    cards = "".join(
+        f'<a class="alb rv" href="https://www.youtube.com/shorts/{html.escape(c["vid"])}" target="_blank" rel="noopener">'
+        f'<div class="cover" style="background-image:url(\'https://i.ytimg.com/vi/{html.escape(c["vid"])}/mqdefault.jpg\')">'
+        '<span class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span></div>'
+        f'<div class="meta"><b>{html.escape(c["caption"])}</b><small>{html.escape(c["clip"])} · {c["views"]:,} views</small></div></a>'
+        for c in clips
+    ) or '<p class="sub">No uploaded clips yet.</p>'
+
+    body = (
+        '<div class="row r-4 mt" style="grid-template-columns:repeat(3,1fr)">'
+        f'<div class="chip rv"><div class="l">Clips in library</div><div class="v">{int(d.build_status()["clip_count"]):,}</div></div>'
+        f'<div class="chip rv"><div class="l">Tracked on YouTube</div><div class="v">{len(d.latest_video_stats()):,}</div></div>'
+        f'<div class="chip rv"><div class="l">With 24h data</div><div class="v">{project.get("completed_24h", 0):,}</div></div>'
+        '</div>'
+        '<div class="panel mt rv"><h3>Recent clips <small>· latest 14 · click a cover to watch on YouTube</small></h3>'
+        f'<div class="lib">{cards}</div></div>'
+    )
+    top_actions = (
+        '<a class="dlbtn" href="/tracker.csv" data-owner-only><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>Download tracker CSV</a>'
+    )
+    return render_page_l(
+        "tracker", "The shelf", "Video Tracker · Library",
+        "Every clip as an album — click any cover to open it on YouTube.", body, top_actions=top_actions,
+    )
+
+
+# ---------------------------------------------------------------------------
+#  12-WEEK EXPERIMENT  (/experiment)
+# ---------------------------------------------------------------------------
+def render_experiment_l() -> str:
+    wk = d.experiment_week()
+    total = config.PROJECT_TOTAL_WEEKS
+    octave = "".join(
+        f'<div class="wkey {"done" if w < wk else ("live" if w == wk else "")}"><span class="n">{w}</span></div>'
+        for w in range(1, total + 1)
+    )
+    pct = min(100, round(wk / total * 100))
+    phase_html = []
+    for p in d.EXPERIMENT_PHASES:
+        scls, slbl = d.experiment_status(p)
+        tags = "".join(f'<span class="tag">{html.escape(t)}</span>' for t in p["tags"])
+        open_attr = "open" if scls == "live" else ""
+        phase_html.append(
+            f'<details class="phase rv" {open_attr}>'
+            f'<summary><span class="wk">{p["wk"]}</span><div class="pt"><b>{html.escape(p["t"])}</b><small>{p["d"]}</small></div>'
+            f'<span class="st {scls}">{slbl}</span></summary>'
+            f'<div class="body"><span class="l">Goal</span>{p["goal"]}<span class="l">How we analyze</span>{p["method"]}'
+            f'<div>{tags}</div></div></details>'
+        )
+    phases = "".join(phase_html)
+    body = (
+        '<div class="panel mt rv"><h3>The octave <small>· each key is a week · amber = this week</small></h3>'
+        f'<div class="octave">{octave}</div><div class="prog"><i style="width:{pct}%"></i></div>'
+        f'<div class="sub">Week {wk} of {total} · primary metric: 24h views</div></div>'
+        f'<div class="mt">{phases}</div>'
+    )
+    return render_page_l(
+        "experiment", "The field study", "12-Week Experiment",
+        f"Twelve weeks, twelve keys — currently on week {wk}.", body,
+    )
+
+
+# ---------------------------------------------------------------------------
+#  DATA-SCIENCE TRACKER  (/data-science)
+# ---------------------------------------------------------------------------
+def render_data_science_l(selected_week: str = "", selected_sort: str = "recent",
+                          stats_page: int = 1, selected_range: str = "1d") -> str:
+    section = render_project_tracker_section_l(selected_week, selected_sort, stats_page, selected_range)
+    back = '<a class="btn" href="/stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>Back to Stats</a>'
+    return render_page_l(
+        "dsci", "The listening room · Experiment data", "Data-Science Tracker",
+        "Every clip tagged for the 12-week experiment — filter by week, sort, and export.",
+        section, top_actions=back,
+    )
+
+
+def render_project_tracker_section_l(selected_week: str, selected_sort: str,
+                                     stats_page: int, selected_range: str,
+                                     base_path: str = "/data-science") -> str:
+    rows = d.read_project_dataset()
+    show_all = str(selected_week).strip().lower() == "all"
+    if not show_all:
+        selected_week = d.normalize_project_week(rows, selected_week)
+    selected_sort = d.normalize_project_sort(selected_sort)
+
+    def week_href(token: str) -> str:
+        return f'{base_path}?project_week={token.replace(" ", "%20")}&project_sort={selected_sort}'
+
+    weeks = d.planned_project_weeks()
+
+    covers: dict[str, tuple[int, str]] = {}
+    counts: dict[str, int] = {}
+    for r in rows:
+        wk = r.get("project_week", "")
+        counts[wk] = counts.get(wk, 0) + 1
+        vid = r.get("youtube_video_id", "")
+        if vid:
+            try:
+                cv = int(float(r.get("current_views") or 0))
+            except ValueError:
+                cv = 0
+            if wk not in covers or cv > covers[wk][0]:
+                covers[wk] = (cv, vid)
+
+    def phase_for(label: str) -> str:
+        if label == "Week 0":
+            return "Pre-project baseline"
+        try:
+            n = int(label.split()[1])
+        except (IndexError, ValueError):
+            return ""
+        if n <= 2:
+            return "Baseline"
+        if n <= 4:
+            return "Posting-time test"
+        if n <= 6:
+            return "Caption test"
+        if n <= 8:
+            return "Frequency test"
+        return "Content type + capstone"
+
+    pin = '<svg class="apin" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.7 2 6 4.7 6 8c0 4.5 6 12 6 12s6-7.5 6-12c0-3.3-2.7-6-6-6zm0 8.5A2.5 2.5 0 1112 5a2.5 2.5 0 010 5.5z"/></svg>'
+    note = '<svg viewBox="0 0 24 24" fill="#3a5a41"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'
+
+    def album_row(key: str, title: str, subtitle: str, count: int, cover_vid: str,
+                  is_all: bool = False, future: bool = False) -> str:
+        sel = (show_all and is_all) or (not show_all and key == selected_week and not is_all)
+        cls = "arow" + (" sel" if sel else "") + (" all" if is_all else "") + (" future" if future else "")
+        if is_all:
+            cov = f'<div class="acov all">{note}</div>'
+        elif cover_vid:
+            cov = f'<div class="acov" style="background-image:url(\'https://i.ytimg.com/vi/{html.escape(cover_vid)}/mqdefault.jpg\')"></div>'
+        else:
+            cov = '<div class="acov empty"></div>'
+        return (
+            f'<a class="{cls}" href="{week_href("all" if is_all else key)}">{cov}'
+            f'<div class="atx"><div class="att">{pin}{html.escape(title)}</div><div class="ast">{html.escape(subtitle)}</div></div>'
+            f'<span class="acount">{count}</span></a>'
+        )
+
+    list_html = [album_row("all", "All weeks", f"Full experiment · {len(rows)} clips", len(rows), "", is_all=True)]
+    for wk in weeks:
+        c = counts.get(wk, 0)
+        future = c == 0
+        subtitle = "Upcoming" if future else f"{phase_for(wk)} · {c} clips"
+        list_html.append(album_row(wk, wk, subtitle, c, covers.get(wk, (0, ""))[1], future=future))
+    album_list = '<div class="ds-list">' + "".join(list_html) + '</div>'
+
+    if show_all:
+        filtered = list(rows)
+    else:
+        filtered = [r for r in rows if r.get("project_week") == selected_week] if selected_week else rows
+    visible = d.sort_project_rows(filtered, selected_sort)
+    total = len(visible)
+
+    columns = [
+        ("Week", "project_week", "plain"), ("Clip", "clip_id", "clip"), ("Platform", "platform", "plain"),
+        ("Caption", "caption_word", "word"), ("Style", "caption_style", "plain"), ("Group", "posting_time_group", "plain"),
+        ("Length", "clip_length_seconds", "secs"), ("Orientation", "video_orientation", "plain"),
+        ("Content Type", "content_type", "plain"), ("Live Views", "current_views", "int"),
+        ("Live Like Rate", "current_like_rate", "rate"), ("24h Views", "views_24h", "int"),
+        ("24h Like Rate", "like_rate_24h", "rate"), ("High Performer", "high_performing", "flag"),
+        ("Last Updated", "last_checked_at", "time"),
+    ]
+
+    def fmt(kind, value):
+        raw = "" if value is None else str(value).strip()
+        if raw == "":
+            return "—"
+        if kind == "int":
+            try:
+                return f"{int(float(raw)):,}"
+            except ValueError:
+                return html.escape(raw)
+        if kind == "rate":
+            try:
+                return f"{float(raw) * 100:.2f}%"
+            except ValueError:
+                return html.escape(raw)
+        if kind == "secs":
+            try:
+                return f"{float(raw):.0f}s"
+            except ValueError:
+                return html.escape(raw)
+        if kind == "flag":
+            return "★ Yes" if raw in ("1", "1.0", "True", "true") else "No"
+        if kind == "time":
+            parsed = d.parse_iso_datetime(raw)
+            return parsed.strftime("%b %-d, %-I:%M %p") if parsed else html.escape(raw[:16])
+        if kind == "word":
+            return html.escape(raw[:22])
+        return html.escape(raw)
+
+    trs = []
+    for r in visible:
+        cells = []
+        for _lab, key, kind in columns:
+            css = ' class="clip"' if kind == "clip" else (' class="word"' if kind == "word" else "")
+            cells.append(f"<td{css}>{fmt(kind, r.get(key, ''))}</td>")
+        trs.append("<tr>" + "".join(cells) + "</tr>")
+    tbody = "".join(trs) or f'<tr><td colspan="{len(columns)}" class="sub">No rows for this week yet.</td></tr>'
+    thead = "".join(f"<th>{html.escape(lab)}</th>" for lab, _k, _kd in columns)
+    scope = "all weeks" if show_all else html.escape(str(selected_week))
+
+    downloads = (
+        '<div class="top-actions" data-owner-only>'
+        '<a class="btn" href="/project-data.csv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>CSV (all weeks)</a>'
+        '<a class="btn" href="/project-data.xlsx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>XLSX (all weeks)</a></div>'
+    )
+    return (
+        '<div class="panel mt"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">'
+        '<h3 style="margin:0">Experiment library <small>· pick a week like a playlist</small></h3>'
+        f'<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span class="sub" style="margin:0">{scope} · {total:,} clips</span>{downloads}</div></div>'
+        f'<div class="ds-split">{album_list}'
+        f'<div class="ds-scroll"><table><thead><tr>{thead}</tr></thead><tbody>{tbody}</tbody></table></div></div></div>'
+    )
+
+
+# ---------------------------------------------------------------------------
+#  INSTALL + RUN  (side-by-side with the live dashboard — never touches :8000)
+# ---------------------------------------------------------------------------
+def _install_v4() -> None:
+    d.render_dashboard = render_landing_l          # the Lofi Desk mission page at "/"
+    d.render_overview = render_overview_l
+    d.render_stats_page = render_stats_l
+    d.render_tiktok_candidates_page = render_tiktok_candidates_l
+    d.render_tiktok_stats_page = render_tiktok_stats_l
+    d.render_tracker_page = render_tracker_l
+    d.render_experiment_page = render_experiment_l
+    d.render_data_science_page = render_data_science_l
+    d.render_project_tracker_section = render_project_tracker_section_l
+    d.PORT = V4_PORT
+
+
+def run_server_v4() -> None:
+    _install_v4()
+    d.ensure_directories()
+    d.configure_logging()
+    d.start_snapshot_scheduler()
+    server = d.ThreadingHTTPServer((d.HOST, d.PORT), d.DashboardHandler)
+    print(f"Lofi Piano Desk (v4) running at http://localhost:{d.PORT}/  (side-by-side with live :8000)")
+    print("Press Control+C to stop.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nLofi Piano Desk stopped.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    run_server_v4()
