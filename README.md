@@ -30,13 +30,35 @@ PianoDashboard/
   credentials/            YouTube OAuth client + token (git-ignored, 600)
   input/ clips/ uploaded/ processing/   pipeline folders (raw drop → clips → sources archived)
   logs/ metadata/         CSVs, dataset, app log (git-ignored)
-  design/                 UI mockups + design/concepts/ (the 6 concept explorations; #4 "Vision" is live)
   guides/                 DASHBOARD_HANDOFF.md, HOW_TO_OPEN_DASHBOARD.md
   ops/                    launchd plist templates + migrate_to_claude.sh
   docs/                   public compliance site + platform verification files
+  pianoclip-site/         public site + TikTok domain-verification files
+  felt_piano_channel/     channel strategy notes (not used by the app)
+  .backup/                pre-merge dashboard.py + the removed design variants
 ```
 
 Code modules stay at the root on purpose — they import each other flatly and the launchers/launchd jobs invoke them by name, so moving them into subfolders would break imports. Only the non-code files were grouped.
+
+### Theme — "Midnight Lofi" (merged 2026-07-24)
+
+`dashboard.py` serves one theme: the illustrated night room with frosted-glass
+panels and crystal sakura, plus a **Forecast** tab. It used to live in a separate
+preview module on `:8010`; it is now folded into `dashboard.py` itself and runs on
+`:8000` like everything else.
+
+The file is organised as: original backend and routes (top) → the Midnight Lofi
+presentation layer → an **INSTALL block** at the bottom that points `render_*` at
+the lofi renderers → the `__main__` entrypoint, which must stay last so every
+renderer exists before the server accepts a request.
+
+Rolling back the look is a one-liner: comment out the INSTALL block and the
+previous theme's render functions take over again. A copy of the pre-merge
+`dashboard.py` is in `.backup/`.
+
+The old design variants (`dashboard_v4.py`, `dashboard_nocturne.py`,
+`dashboard_lofi_main.py`, `design/`, `new-design/`) were removed once merged;
+they are archived under `.backup/removed-20260724/` if you ever want them back.
 
 ## Features
 

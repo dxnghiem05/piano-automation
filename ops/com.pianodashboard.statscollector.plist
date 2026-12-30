@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.pianodashboard.statscollector</string>
+
+    <!-- Appends one YouTube stats snapshot to logs/youtube_stats_history.csv, using the
+         project's own virtualenv. Read-only against YouTube (videos().list) and
+         append-only on disk: it never uploads, publishes or edits a video.
+         It skips its own run when the dashboard already took a snapshot recently. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/dustinnghiem/Claude/PianoDashboard/.venv/bin/python</string>
+        <string>/Users/dustinnghiem/Claude/PianoDashboard/stats_collector.py</string>
+        <string>--quiet</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/dustinnghiem/Claude/PianoDashboard</string>
+
+    <!-- Every 30 minutes. The script itself only collects between
+         STATS_COLLECTOR_START_HOUR and STATS_COLLECTOR_END_HOUR (config.py),
+         and only when the newest snapshot is older than STATS_COLLECTOR_MIN_AGE_MINUTES. -->
+    <key>StartInterval</key>
+    <integer>1800</integer>
+
+    <!-- Take one at login/load too, so a gap starts closing immediately. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Low priority: this must never compete with clip rendering or uploads. -->
+    <key>Nice</key>
+    <integer>5</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <!-- launchd's own stdout/stderr. The collector's own log is logs/stats_collector.log. -->
+    <key>StandardOutPath</key>
+    <string>/Users/dustinnghiem/Claude/PianoDashboard/logs/stats_collector_launchd.out</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/dustinnghiem/Claude/PianoDashboard/logs/stats_collector_launchd.err</string>
+</dict>
+</plist>

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 import config
+import scheduler
 from media_tools import require_media_tool
 from stats_tracker import int_or_zero, read_stats_history
 from youtube_upload import read_upload_records
@@ -193,7 +194,13 @@ def read_project_dataset() -> list[dict[str, str]]:
 
 def build_project_dataset() -> list[ProjectDatasetRow]:
     """Join uploads, stats snapshots, and local clip metadata into project rows."""
-    stats_by_video = group_stats_by_video(read_stats_history())
+    try:
+        from history_store import get_store
+
+        get_store().ensure()
+        stats_by_video = _StoreStatsByVideo()
+    except Exception:  # noqa: BLE001 - fall back to the (slow, memory-hungry) legacy path
+        stats_by_video = group_stats_by_video(read_stats_history())
     tracker_by_clip = read_existing_tracker_rows()
     previous_project_rows = read_existing_project_rows()
     clip_info_by_name: dict[str, dict[str, str]] = {}
@@ -299,6 +306,19 @@ def project_publish_datetime(record) -> datetime | None:
     return parse_datetime(record.scheduled_publish_time) or parse_datetime(record.upload_time)
 
 
+class _StoreStatsByVideo:
+    """Dict-like view over the history index: one video's snapshots on demand,
+    so building the project dataset never holds >1M rows in memory."""
+
+    def get(self, video_id, default=None):
+        from history_store import get_store
+
+        rows = get_store().video_snapshots(video_id)
+        if rows:
+            return rows
+        return default if default is not None else []
+
+
 def group_stats_by_video(rows: list[dict[str, str]]) -> dict[str, list[dict[str, str]]]:
     """Group stats snapshots by YouTube video id."""
     grouped: dict[str, list[dict[str, str]]] = {}
@@ -363,6 +383,8 @@ def write_project_dataset(rows: list[ProjectDatasetRow]) -> None:
         for row in rows:
             writer.writerow(row.__dict__)
 
+    write_frequency_test_arms(rows)
+
     dataframe = pd.DataFrame([row.__dict__ for row in rows], columns=fieldnames)
     try:
         with pd.ExcelWriter(config.PROJECT_DATASET_EXCEL_FILE) as writer:
@@ -371,6 +393,56 @@ def write_project_dataset(rows: list[ProjectDatasetRow]) -> None:
             label_guide_dataframe().to_excel(writer, sheet_name="label_guide", index=False)
     except ImportError:
         logger.warning("Could not write project Excel dataset because openpyxl is not installed")
+
+
+FREQUENCY_ARM_FILES = (
+    ("hourly_control", "FREQUENCY_ARM_A_CSV_FILE"),
+    ("dense_peak", "FREQUENCY_ARM_B_CSV_FILE"),
+)
+FREQUENCY_EXTRA_FIELDS = ("posts_that_day", "posts_that_hour", "slot_position")
+
+
+def write_frequency_test_arms(rows: list[ProjectDatasetRow]) -> None:
+    """Write one convenience CSV per cadence arm.
+
+    These are derived views, not a second source of truth: the master tracker
+    still holds every row. Splitting them just makes each arm easy to open on
+    its own, while the paired day-vs-day comparison still reads the master.
+    """
+    base_fields = list(ProjectDatasetRow.__dataclass_fields__.keys())
+    fieldnames = base_fields + list(FREQUENCY_EXTRA_FIELDS)
+
+    frequency_rows = [row for row in rows if row.experiment_focus == "posting_frequency_test"]
+    per_day: dict[object, int] = {}
+    per_hour: dict[tuple, list[str]] = {}
+    for row in frequency_rows:
+        stamp = parse_datetime(row.scheduled_time) or parse_datetime(row.actual_publish_time)
+        day = local_date(stamp)
+        if day is None:
+            continue
+        per_day[day] = per_day.get(day, 0) + 1
+        per_hour.setdefault((day, stamp.hour), []).append(row.clip_id)
+
+    for variant, path_attr in FREQUENCY_ARM_FILES:
+        path = getattr(config, path_attr)
+        with path.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.DictWriter(file, fieldnames=fieldnames)
+            writer.writeheader()
+            for row in frequency_rows:
+                if row.experiment_variant != variant:
+                    continue
+                stamp = parse_datetime(row.scheduled_time) or parse_datetime(row.actual_publish_time)
+                day = local_date(stamp)
+                same_hour = sorted(per_hour.get((day, stamp.hour), [])) if day else []
+                position = same_hour.index(row.clip_id) + 1 if row.clip_id in same_hour else ""
+                writer.writerow(
+                    {
+                        **row.__dict__,
+                        "posts_that_day": str(per_day.get(day, "")) if day else "",
+                        "posts_that_hour": str(len(same_hour)) if same_hour else "",
+                        "slot_position": str(position),
+                    }
+                )
 
 
 def experiment_plan_dataframe() -> pd.DataFrame:
@@ -399,6 +471,7 @@ def label_guide_dataframe() -> pd.DataFrame:
         ("content_type", "solo_piano", "Solo piano performance clip."),
         ("content_type", "church_performance", "Church, worship, or service-performance clip."),
         ("content_type", "jazz_ensemble", "Jazz ensemble, band, or multi-instrument performance clip."),
+        ("content_type", "at_home_nord", "At-home practice/performance clip on the Nord keyboard."),
         ("audience_context", "live_audience", "Visible or audible live audience context."),
         ("shot_type", "close_up", "Close-up shot focused on hands, instrument, or performer."),
         ("shot_type", "wide_shot", "Wide shot showing stage, room, ensemble, or full scene."),
@@ -443,7 +516,12 @@ def clip_info_for(
         "source_video": tracker_row.get("source_filename", "") or previous_row.get("source_video", ""),
         "clip_length_seconds": tracker_row.get("clip_duration_seconds", "") or previous_row.get("clip_length_seconds", ""),
         "video_orientation": previous_row.get("video_orientation", ""),
-        "content_type": previous_row.get("content_type", "") or "unlabeled",
+        # tracker_row.content_type comes from the dashboard's upload dropdown
+        # (see content_labels.py) and is preferred over any prior project-row
+        # value so a fresh upload-time label always wins on first appearance.
+        # A later manual correction in the project dataset itself still wins
+        # on subsequent refreshes, since previous_row reflects that edit.
+        "content_type": previous_row.get("content_type", "") or tracker_row.get("content_type", "") or "unlabeled",
         "shot_type": previous_row.get("shot_type", "") or "unlabeled",
         "audience_context": previous_row.get("audience_context", "") or "unlabeled",
     }
@@ -594,7 +672,7 @@ def experiment_variant(
         ]
         return " | ".join(value for value in values if value and value != "unlabeled") or "unlabeled"
     if focus == "posting_frequency_test":
-        return posting_time_group(timestamp)
+        return frequency_variant(timestamp)
     if focus in {"prediction_model", "final_recommendations"}:
         return "model_ready"
     if focus == "baseline":
@@ -638,6 +716,34 @@ def normalize_flag(value: str) -> str:
     if normalized in {"0", "false", "no", "n"}:
         return "0"
     return ""
+
+
+def local_date(timestamp: datetime | None):
+    """Return the project-timezone calendar date for a timestamp."""
+    if not timestamp:
+        return None
+    if timestamp.tzinfo:
+        return timestamp.astimezone(ZoneInfo(config.TIMEZONE)).date()
+    return timestamp.date()
+
+
+def frequency_variant(timestamp: datetime | None) -> str:
+    """Classify a clip into the week 7-8 cadence arm.
+
+    Arm is a property of the day, not the hour: Arm A days run the standard
+    hourly pattern, Arm B days drop the 2-4 PM dead zone and double up at
+    5/6/7 PM. Both arms post 13 clips, so volume is held constant.
+    """
+    day = local_date(timestamp)
+    if day is None:
+        return ""
+
+    arm = scheduler.arm_for_date(day)
+    if arm == "A":
+        return "hourly_control"
+    if arm == "B":
+        return "dense_peak"
+    return "outside_test_window"
 
 
 def posting_time_group(timestamp: datetime | None) -> str:

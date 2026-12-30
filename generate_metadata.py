@@ -12,7 +12,14 @@ from pathlib import Path
 import config
 
 logger = logging.getLogger(__name__)
-TITLE_PATTERN = re.compile(r"^[A-Z]+ 🍃( #[A-Za-z0-9_]+)+$")
+def _title_pattern() -> re.Pattern[str]:
+    """Title pattern built from the configured signature emoji."""
+    raw = getattr(config, "TITLE_EMOJI", "🍃")
+    emoji = f" {re.escape(raw)}" if raw else ""
+    return re.compile(rf"^[A-Z]+(?: [A-Z]+)*{emoji}( #[A-Za-z0-9_]+)+$")
+
+
+TITLE_PATTERN = _title_pattern()
 HASHTAG_PATTERN = re.compile(r"^#[A-Za-z0-9_]+$")
 
 
@@ -112,10 +119,11 @@ def build_description() -> str:
 
 
 def format_title(word: str) -> str:
-    """Format a title as one all-caps word, a leaf emoji, and configured hashtags."""
+    """Format a title as one all-caps word, the signature emoji, and hashtags."""
     normalized = normalize_mood_word(word)
-    title = f"{normalized} 🍃 {build_description()}"
-    if not TITLE_PATTERN.fullmatch(title):
+    emoji = getattr(config, "TITLE_EMOJI", "🍃")
+    title = " ".join(part for part in (normalized, emoji, build_description()) if part)
+    if not _title_pattern().fullmatch(title):
         raise ValueError(f"Invalid generated title: {title}")
     return title
 
@@ -130,9 +138,9 @@ def normalized_mood_words() -> list[str]:
 
 def normalize_mood_word(word: str) -> str:
     """Normalize one mood word and reject values that would create bad captions."""
-    normalized = str(word).strip().upper()
-    if not normalized.isalpha():
-        raise ValueError(f"MOOD_WORDS entries must be one alphabetic word only: {word!r}")
+    normalized = " ".join(str(word).strip().upper().split())
+    if not normalized or not normalized.replace(" ", "").isalpha():
+        raise ValueError(f"MOOD_WORDS entries must be letters only (spaces allowed): {word!r}")
     return normalized
 
 

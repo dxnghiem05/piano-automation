@@ -11,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 import config
+import content_labels
 from generate_clips import GeneratedClip, SourceVideo
 from generate_metadata import read_metadata
 from youtube_upload import read_upload_records
@@ -33,6 +34,7 @@ class TrackerRow:
     clip_path: str
     clip_start_seconds: float | str
     clip_duration_seconds: float | str
+    content_type: str
     title: str
     youtube_status: str
     youtube_video_id: str
@@ -61,6 +63,8 @@ def update_tracker(videos: list[SourceVideo], generated_clips: list[GeneratedCli
         [record.youtube_video_id for record in upload_by_filename.values() if record.youtube_video_id]
     )
     clip_by_filename = {clip.clip_path.name: clip for clip in generated_clips}
+    clip_content_types = content_labels.read_clip_content_types()
+    source_content_type_hints = content_labels.read_source_content_type_hints()
     now = datetime.now().astimezone().isoformat()
 
     rows: list[TrackerRow] = []
@@ -83,6 +87,7 @@ def update_tracker(videos: list[SourceVideo], generated_clips: list[GeneratedCli
                 clip_path=str(clip_path),
                 clip_start_seconds=clip.start_seconds if clip else "",
                 clip_duration_seconds=clip.duration_seconds if clip else "",
+                content_type=clip_content_types.get(clip_path.name, ""),
                 title=metadata.title if metadata else "",
                 youtube_status=upload.status if upload else "not_uploaded",
                 youtube_video_id=upload.youtube_video_id if upload else "",
@@ -115,6 +120,7 @@ def update_tracker(videos: list[SourceVideo], generated_clips: list[GeneratedCli
                 clip_path="",
                 clip_start_seconds="",
                 clip_duration_seconds="",
+                content_type=source_content_type_hints.get(video.path.name, ""),
                 title="",
                 youtube_status="no_clip_generated",
                 youtube_video_id="",

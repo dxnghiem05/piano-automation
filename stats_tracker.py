@@ -94,7 +94,11 @@ _HISTORY_CACHE: dict[str, object] = {"size": 0, "mtime_ns": 0, "header": None, "
 
 
 def read_stats_history() -> list[dict[str, str]]:
-    """Read all saved YouTube stats snapshots (incrementally cached)."""
+    """LEGACY: read every saved snapshot into memory (~1.7 KB per row).
+
+    The history is >1M rows, so this costs gigabytes. The dashboard no longer
+    uses it - see history_store.get_store() for indexed, incremental access.
+    """
     path = config.YOUTUBE_STATS_HISTORY_FILE
     cache = _HISTORY_CACHE
 
@@ -148,17 +152,15 @@ def read_stats_history() -> list[dict[str, str]]:
 
 
 def latest_video_stats() -> list[dict[str, str]]:
-    """Return the newest stats row for each YouTube video."""
-    latest: dict[str, dict[str, str]] = {}
-    for row in read_stats_history():
-        video_id = row.get("youtube_video_id", "")
-        if not video_id:
-            continue
-        if video_id not in latest or row.get("checked_at", "") > latest[video_id].get("checked_at", ""):
-            latest[video_id] = row
+    """Return the newest stats row for each YouTube video (most-viewed first).
+
+    Served from the incremental SQLite index (history_store) - one row per
+    video - instead of walking every saved snapshot.
+    """
+    from history_store import get_store
 
     return sorted(
-        latest.values(),
+        get_store().latest_rows(),
         key=lambda row: int_or_zero(row.get("view_count", "")),
         reverse=True,
     )

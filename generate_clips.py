@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import logging
 import math
@@ -13,9 +14,12 @@ from pathlib import Path
 from typing import Iterable
 
 import config
+import silence_scan
 from media_tools import media_tool_path, require_media_tool
 
 logger = logging.getLogger(__name__)
+
+CLIP_SOURCES_FILE = config.METADATA_DIR / "clip_sources.csv"
 
 
 @dataclass(frozen=True)
@@ -103,6 +107,41 @@ def get_video_duration(path: Path) -> float:
     return float(payload["format"]["duration"])
 
 
+def read_clip_sources() -> dict[str, str]:
+    """Read the permanent clip_filename -> source video filename record.
+
+    Written once per clip, at generation time (see _record_clip_source).
+    Used by main.diversify_clip_order() so a day's posts aren't all cut from
+    the same source video: clips cut from one source get consecutive numbers,
+    so picking "the next N clips" by filename alone could post an entire day
+    from a single video.
+    """
+    if not CLIP_SOURCES_FILE.exists():
+        return {}
+    with CLIP_SOURCES_FILE.open("r", newline="", encoding="utf-8") as file:
+        return {
+            row["clip_filename"]: row["source_filename"]
+            for row in csv.DictReader(file)
+            if row.get("clip_filename") and row.get("source_filename")
+        }
+
+
+def _record_clip_source(clip_filename: str, source_filename: str) -> None:
+    """Append one clip's source video to the permanent record.
+
+    Append-only (not read-modify-rewrite) so a crash partway through a long
+    video never loses the rows already written for clips cut earlier in the
+    same video.
+    """
+    config.METADATA_DIR.mkdir(parents=True, exist_ok=True)
+    is_new = not CLIP_SOURCES_FILE.exists()
+    with CLIP_SOURCES_FILE.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if is_new:
+            writer.writerow(["clip_filename", "source_filename"])
+        writer.writerow([clip_filename, source_filename])
+
+
 def generate_clips_for_videos(videos: Iterable[SourceVideo]) -> list[GeneratedClip]:
     """Generate clips for all source videos."""
     generated: list[GeneratedClip] = []
@@ -120,24 +159,51 @@ def generate_clips_for_videos(videos: Iterable[SourceVideo]) -> list[GeneratedCl
 
 
 def generate_clips_for_video(video: SourceVideo) -> list[GeneratedClip]:
-    """Split one source video into varied Shorts clips after skipping the intro."""
+    """Split one source video into Shorts clips, skipping the edges and any silence.
+
+    The cut list comes from silence_scan.plan_for_video(): the 5-10s edge trim
+    stretched to where the sound actually starts and stops, minus every internal
+    silence of config.SILENCE_GAP_MIN_SECONDS or longer. Each remaining stretch is
+    cut independently, so no clip spans a gap and no clip opens on dead air.
+    With silence detection off the plan falls back to a plain fixed-offset window,
+    which is the behaviour this had before.
+    """
     logger.info("Generating clips from %s", video.path)
 
-    if video.duration_seconds < config.CLIP_SOURCE_MIN_SECONDS:
-        return generate_single_upload_clip(video)
+    plan = silence_scan.plan_for_video(video.path, duration=video.duration_seconds)
+    logger.info("Clip plan - %s", silence_scan.describe(plan))
+    for gap_start, gap_end in plan.gaps:
+        logger.info("  skipping silence %.1fs-%.1fs (%.0fs) in %s",
+                    gap_start, gap_end, gap_end - gap_start, video.path.name)
+    for dropped in plan.dropped:
+        logger.info("  dropping %.0fs stretch at %.1fs: shorter than %ss",
+                    dropped.length, dropped.start, config.MINIMUM_CLIP_LENGTH)
+
+    if not plan.ok:
+        logger.warning("Skipping %s: %s", video.path, plan.reason)
+        return []
 
     clips: list[GeneratedClip] = []
-    start = min(float(config.SKIP_INTRO_SECONDS), video.duration_seconds)
+    for segment in plan.segments:
+        clips.extend(_cut_segment(video, segment.start, segment.end))
+    return clips
 
-    while start < video.duration_seconds:
-        remaining = video.duration_seconds - start
+
+def _cut_segment(video: SourceVideo, window_start: float, window_end: float) -> list[GeneratedClip]:
+    """Cut one playable stretch into back-to-back clips of the configured length."""
+    clips: list[GeneratedClip] = []
+    start = window_start
+
+    while start < window_end:
+        remaining = window_end - start
         if remaining < config.MINIMUM_CLIP_LENGTH:
-            logger.info(
-                "Discarding %.2f-second remainder from %s because it is shorter than %d seconds",
-                remaining,
-                video.path,
-                config.MINIMUM_CLIP_LENGTH,
-            )
+            if remaining > 0.5:
+                logger.info(
+                    "Discarding %.2f-second remainder from %s because it is shorter than %d seconds",
+                    remaining,
+                    video.path,
+                    config.MINIMUM_CLIP_LENGTH,
+                )
             break
 
         clip_duration = choose_clip_duration(remaining)
@@ -153,6 +219,7 @@ def generate_clips_for_video(video: SourceVideo) -> list[GeneratedClip]:
                 duration_seconds=clip_duration,
             )
         )
+        _record_clip_source(output_path.name, video.path.name)
         logger.info("Generated clip %s", output_path)
         start += clip_duration
 
@@ -170,6 +237,7 @@ def generate_single_upload_clip(video: SourceVideo) -> list[GeneratedClip]:
         config.CLIP_SOURCE_MIN_SECONDS,
     )
     run_ffmpeg_clip(video.path, output_path, 0, video.duration_seconds)
+    _record_clip_source(output_path.name, video.path.name)
     logger.info("Generated single short-video clip %s", output_path)
     return [
         GeneratedClip(
@@ -212,8 +280,16 @@ def run_ffmpeg_clip(source: Path, output: Path, start_seconds: float, duration_s
         vertical_shorts_filter(),
         "-map",
         "[v]",
+        # First audio track only. iPhone recordings with Spatial Audio carry a
+        # second 4-channel "apac" track that ffmpeg has no decoder for, and a
+        # bare "0:a?" maps every audio stream - which made the whole command
+        # fail with "Decoding requested, but no decoder found for: none"
+        # (IMG_6872.mov, 2026-08-25). The stereo AAC track is stream 0 and is
+        # the one we actually want.
         "-map",
-        "0:a?",
+        "0:a:0?",
+        # Drop timed-metadata (mebx) tracks that iPhone clips also carry.
+        "-dn",
         "-c:v",
         "libx264",
         "-preset",

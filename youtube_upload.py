@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import logging
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +46,44 @@ class UploadResult:
     error: str | None = None
 
 
+# ---------------------------------------------------------------------------
+# Interactive sign-in switch
+#
+# get_youtube_service() ends in InstalledAppFlow.run_local_server(), which opens
+# a browser and blocks until someone signs in - and the branches above it delete
+# token.json first. That is right for a button press, and wrong for anything
+# unattended: a launchd job or a background thread that hit an unrefreshable
+# token would delete the token and then hang forever waiting for a browser.
+#
+# Unattended callers (stats_collector.py, the dashboard's background snapshot
+# thread) call allow_interactive_auth(False) first. Then a token that cannot be
+# refreshed raises instead, and the token file is left alone for the next real
+# sign-in. The flag is thread-local, so a background thread can never turn off
+# the browser flow for a click happening at the same moment.
+# ---------------------------------------------------------------------------
+_AUTH_MODE = threading.local()
+
+
+def allow_interactive_auth(allowed: bool) -> None:
+    """Allow or forbid a browser sign-in for YouTube auth on THIS thread."""
+    _AUTH_MODE.interactive = bool(allowed)
+
+
+def interactive_auth_allowed() -> bool:
+    return getattr(_AUTH_MODE, "interactive", True)
+
+
+class noninteractive_auth:
+    """Context manager: no browser sign-in, and never delete the saved token."""
+
+    def __enter__(self) -> None:
+        self._previous = interactive_auth_allowed()
+        allow_interactive_auth(False)
+
+    def __exit__(self, *exc) -> None:
+        allow_interactive_auth(self._previous)
+
+
 def get_youtube_service():
     """Authenticate with OAuth and return a YouTube Data API service."""
     if not config.CREDENTIALS_FILE.exists():
@@ -61,14 +100,14 @@ def get_youtube_service():
 
     if credentials and not credentials.has_scopes(config.YOUTUBE_SCOPES):
         credentials = None
-        if config.TOKEN_FILE.exists():
+        if config.TOKEN_FILE.exists() and interactive_auth_allowed():
             config.TOKEN_FILE.unlink()
 
     granted_scopes = set(getattr(credentials, "granted_scopes", None) or []) if credentials else set()
     if credentials and granted_scopes and not set(config.YOUTUBE_SCOPES).issubset(granted_scopes):
         logger.info("Saved Google token is missing required scopes and will be replaced")
         credentials = None
-        if config.TOKEN_FILE.exists():
+        if config.TOKEN_FILE.exists() and interactive_auth_allowed():
             config.TOKEN_FILE.unlink()
 
     if credentials and credentials.expired and credentials.refresh_token:
@@ -77,10 +116,15 @@ def get_youtube_service():
         except RefreshError as exc:
             logger.warning("Saved Google token could not refresh and will be replaced: %s", exc)
             credentials = None
-            if config.TOKEN_FILE.exists():
+            if config.TOKEN_FILE.exists() and interactive_auth_allowed():
                 config.TOKEN_FILE.unlink()
 
     if not credentials or not credentials.valid:
+        if not interactive_auth_allowed():
+            raise RuntimeError(
+                "YouTube needs a fresh Google sign-in. An unattended job cannot do that, "
+                "so nothing was changed: open the dashboard and press Refresh stats once."
+            )
         flow = InstalledAppFlow.from_client_secrets_file(
             str(config.CREDENTIALS_FILE),
             scopes=config.YOUTUBE_SCOPES,
@@ -190,6 +234,7 @@ def upload_single_clip(service, clip_path: Path, metadata: ClipMetadata, schedul
             "privacyStatus": config.YOUTUBE_PRIVACY_STATUS,
             "publishAt": scheduled_time.isoformat(),
             "selfDeclaredMadeForKids": config.YOUTUBE_MADE_FOR_KIDS,
+            "containsSyntheticMedia": config.YOUTUBE_CONTAINS_SYNTHETIC_MEDIA,
         },
     }
 
@@ -215,7 +260,36 @@ def upload_single_clip(service, clip_path: Path, metadata: ClipMetadata, schedul
     return str(video_id)
 
 
+_UPLOAD_RECORDS_CACHE: dict = {}
+_REPOST_NAMES_CACHE: dict = {}
+
+
+def _file_key(path) -> tuple[int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
 def read_upload_records() -> list[UploadRecord]:
+    """Read uploads_log.csv (cached until the file changes; records are immutable).
+
+    The dashboard asks for these several times per request and again on every
+    status poll; re-parsing ~1.2k CSV rows each time added up.
+    """
+    key = _file_key(config.UPLOAD_LOG_FILE)
+    cached = _UPLOAD_RECORDS_CACHE.get("entry")
+    if key is not None and cached is not None and cached[0] == key:
+        return list(cached[1])
+    records = _read_upload_records_uncached()
+    # Re-stat: only cache if the file did not change while we were reading it.
+    if key is not None and _file_key(config.UPLOAD_LOG_FILE) == key:
+        _UPLOAD_RECORDS_CACHE["entry"] = (key, tuple(records))
+    return records
+
+
+def _read_upload_records_uncached() -> list[UploadRecord]:
     """Read uploads_log.csv, recovering from malformed rows where possible."""
     if not config.UPLOAD_LOG_FILE.exists():
         return []
@@ -245,6 +319,35 @@ def read_upload_records() -> list[UploadRecord]:
         logger.exception("uploads_log.csv was corrupt and was moved to %s: %s", backup, exc)
 
     return records
+
+
+def read_repost_clip_filenames() -> set[str]:
+    """Clip filenames that are reposts/duplicates of an already-published clip.
+
+    Read from logs/repost_log.csv (the "new_clip" column). Used to tell genuine
+    new material apart from recycled material regardless of which run created
+    it - a clip generated yesterday is still original today.
+    """
+    path = getattr(config, "REPOST_LOG_FILE", None)
+    if path is None or not path.exists():
+        return set()
+    key = _file_key(path)
+    cached = _REPOST_NAMES_CACHE.get(str(path))
+    if key is not None and cached is not None and cached[0] == key:
+        return set(cached[1])
+    names: set[str] = set()
+    try:
+        with path.open(newline="", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                name = (row.get("new_clip") or "").strip()
+                if name:
+                    names.add(name)
+    except (OSError, csv.Error):
+        logger.exception("Could not read the repost log at %s", path)
+        return names
+    if key is not None and _file_key(path) == key:
+        _REPOST_NAMES_CACHE[str(path)] = (key, frozenset(names))
+    return names
 
 
 def read_uploaded_filenames() -> set[str]:
